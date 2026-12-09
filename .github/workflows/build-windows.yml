@@ -20,6 +20,9 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
+      - name: Smoke test every class
+        run: flutter test test/smoke_test.dart
+        continue-on-error: true
       - name: Render screens
         run: flutter test --update-goldens test/screens_test.dart
         continue-on-error: true
