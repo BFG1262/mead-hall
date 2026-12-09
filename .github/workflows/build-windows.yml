@@ -11,6 +11,8 @@ permissions:
 jobs:
   screenshots:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
@@ -21,10 +23,15 @@ jobs:
       - name: Render screens
         run: flutter test --update-goldens test/screens_test.dart
         continue-on-error: true
-      - uses: actions/upload-artifact@v4
-        with:
-          name: screenshots
-          path: test/goldens/
+      - name: Publish screenshots to the screenshots branch
+        run: |
+          mkdir /tmp/shots && cp -r test/goldens/* /tmp/shots/ || exit 0
+          cd /tmp/shots
+          git init -q -b screenshots
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add -A && git commit -q -m "Screenshots for ${{ github.sha }}"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" screenshots
 
   build:
     runs-on: windows-latest
