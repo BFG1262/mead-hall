@@ -21,3 +21,4 @@ web/
 .vscode/
 *.iml
 test/goldens/
+dist/

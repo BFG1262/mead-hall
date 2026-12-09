@@ -12,11 +12,13 @@ What's in it:
 
 The first time you host or join, Windows Firewall asks whether Mead Hall may use the network: allow it on private networks.
 
-## Download
+## Install
 
-Go to [Releases](../../releases), download `MeadHall-windows.zip` from the newest release, unzip it anywhere, and run `MeadHall.exe`.
+Go to [Releases](../../releases), download `MeadHall-Setup.exe` from the newest release and run it. No admin rights are needed.
 
-Every push to `main` builds a new release automatically.
+Installed copies check GitHub when they start and offer to update themselves. Every push to `main` builds a new release automatically.
+
+A portable `MeadHall-windows.zip` is also attached to each release (no auto-updates).
 
 ## Where your characters are saved
 

@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../theme.dart';
+import '../updater.dart';
 import '../widgets/game.dart';
+import '../widgets/update_banner.dart';
 import 'about_screen.dart';
 import 'character_list_screen.dart';
 import 'dice_screen.dart';
@@ -22,6 +24,7 @@ class HomeScreen extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
+                const UpdateBanner(),
                 const Icon(Icons.local_bar, size: 54, color: RK.red),
                 const SizedBox(height: 8),
                 Text(
@@ -86,7 +89,7 @@ class HomeScreen extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 32),
-                const Text('A Runitek project', style: TextStyle(color: RK.grey, fontSize: 12)),
+                Text('A Runitek project  ·  v$appVersion', style: const TextStyle(color: RK.grey, fontSize: 12)),
               ],
             ),
           ),

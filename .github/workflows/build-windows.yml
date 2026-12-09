@@ -38,6 +38,8 @@ jobs:
 
   build:
     runs-on: windows-latest
+    env:
+      VERSION: 0.3.${{ github.run_number }}
     steps:
       - uses: actions/checkout@v4
 
@@ -53,6 +55,8 @@ jobs:
           Remove-Item test/widget_test.dart -ErrorAction SilentlyContinue
           (Get-Content windows/runner/main.cpp) -replace 'L"mead_hall"', 'L"Mead Hall"' | Set-Content windows/runner/main.cpp
           (Get-Content windows/CMakeLists.txt) -replace 'set\(BINARY_NAME "mead_hall"\)', 'set(BINARY_NAME "MeadHall")' | Set-Content windows/CMakeLists.txt
+          (Get-Content windows/runner/Runner.rc) -replace '"mead_hall"', '"Mead Hall"' -replace '"za.co.runitek"', '"Runitek"' | Set-Content windows/runner/Runner.rc
+          Copy-Item installer/app_icon.ico windows/runner/resources/app_icon.ico -Force
 
       - name: Get packages
         run: flutter pub get
@@ -64,24 +68,47 @@ jobs:
         run: flutter test test/rules_test.dart test/net_test.dart
 
       - name: Build
-        run: flutter build windows --release
+        run: flutter build windows --release --build-name ${{ env.VERSION }} --build-number ${{ github.run_number }} --dart-define=APP_VERSION=${{ env.VERSION }}
 
-      - name: Package
+      - name: Package (zip)
         shell: pwsh
         run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath MeadHall-windows.zip
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+            $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          }
+          & $iscc "/DAppVersion=${{ env.VERSION }}" "/DSourceDir=$PWD\build\windows\x64\runner\Release" installer\meadhall.iss
+          if (!(Test-Path dist\MeadHall-Setup.exe)) { throw "Installer was not built" }
 
       - uses: actions/upload-artifact@v4
         with:
           name: MeadHall-windows
-          path: MeadHall-windows.zip
+          path: |
+            MeadHall-windows.zip
+            dist/MeadHall-Setup.exe
+
+      - name: Release notes
+        shell: pwsh
+        run: |
+          $msg = git log -1 --pretty=%s
+          "NOTES=$msg" >> $env:GITHUB_ENV
 
       - name: Publish release
         if: github.event_name == 'push'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.2.${{ github.run_number }}
-          name: Mead Hall 0.2 (build ${{ github.run_number }})
+          tag_name: v${{ env.VERSION }}
+          name: Mead Hall ${{ env.VERSION }}
           body: |
-            Download MeadHall-windows.zip, unzip it anywhere, and run MeadHall.exe.
-            Built from ${{ github.sha }}.
-          files: MeadHall-windows.zip
+            ${{ env.NOTES }}
+
+            Install: download MeadHall-Setup.exe and run it. Installed copies update themselves from here.
+            Portable: MeadHall-windows.zip (unzip and run MeadHall.exe; no auto-updates).
+          files: |
+            dist/MeadHall-Setup.exe
+            MeadHall-windows.zip
