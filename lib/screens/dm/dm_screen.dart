@@ -482,10 +482,13 @@ class _DmScreenState extends State<DmScreen> {
               ),
             ]),
             const SizedBox(height: 8),
-            if (monsters.isNotEmpty)
-              Text('Monster XP $xp (adjusted $adjusted) · Party thresholds '
-                  'E ${thresholds[0]} / M ${thresholds[1]} / H ${thresholds[2]} / D ${thresholds[3]} · '
-                  'Difficulty: $difficulty',
+            if (monsters.isNotEmpty && thresholds[0] == 0)
+              const Text('Tick your party on the Party tab to see how hard this fight is.',
+                  style: TextStyle(color: RK.grey, fontSize: 12)),
+            if (monsters.isNotEmpty && thresholds[0] > 0)
+              Text('Difficulty: $difficulty  ·  Monster XP $xp (adjusted $adjusted)  ·  Party thresholds '
+                  'Easy ${thresholds[0]} / Medium ${thresholds[1]} / Hard ${thresholds[2]} / Deadly ${thresholds[3]} '
+                  '(2014 encounter guide)',
                   style: const TextStyle(color: RK.grey, fontSize: 12)),
             const Text('Players roll their own initiative and tell you; click a number to type it in.',
                 style: TextStyle(color: RK.grey, fontSize: 12)),
