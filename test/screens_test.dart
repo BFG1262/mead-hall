@@ -13,6 +13,7 @@ import 'package:mead_hall/screens/builder_screen.dart';
 import 'package:mead_hall/screens/dashboard_screen.dart';
 import 'package:mead_hall/screens/dm/dm_screen.dart';
 import 'package:mead_hall/screens/home_screen.dart';
+import 'package:mead_hall/sheet_pdf.dart';
 import 'package:mead_hall/storage.dart';
 import 'package:mead_hall/theme.dart';
 
@@ -99,6 +100,31 @@ void main() {
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/$name.png'));
   }
 
+  testWidgets('sheets', (t) async {
+    await t.runAsync(() async {
+      Directory('test/goldens').createSync(recursive: true);
+      final fighter = Character(
+        name: 'Brandr Ironhand',
+        rules: '2014',
+        speciesId: 'dwarf',
+        subraceId: 'hill-dwarf',
+        classId: 'fighter',
+        backgroundId: 'acolyte',
+        level: 5,
+        baseScores: {'str': 15, 'dex': 12, 'con': 14, 'int': 10, 'wis': 13, 'cha': 8},
+        classSkills: ['athletics', 'intimidation'],
+        fightingStyleId: 'fighter-fighting-style-defense',
+        armorId: 'chain-mail',
+        shield: true,
+        weaponIds: ['longsword', 'handaxe', 'light-crossbow'],
+        asi: {'4': AsiChoice(kind: 'asi', bonus: {'str': 2})},
+        gold: 35,
+        inventory: "Explorer's pack, holy symbol, 50 ft rope, 10 torches",
+      );
+      File('test/goldens/sheet-fighter.pdf').writeAsBytesSync(await buildSheetPdf(fighter));
+      File('test/goldens/sheet-wizard.pdf').writeAsBytesSync(await buildSheetPdf(_wizard()));
+    });
+  });
   testWidgets('home', (t) => shot(t, const HomeScreen(), 'home'));
   testWidgets('builder', (t) => shot(t, BuilderScreen(existing: _wizard()), 'builder'));
   testWidgets('dashboard', (t) => shot(t, DashboardScreen(character: _wizard()), 'dashboard'));

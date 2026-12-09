@@ -10,6 +10,7 @@ import 'package:mead_hall/content.dart';
 import 'package:mead_hall/rules.dart';
 import 'package:mead_hall/screens/builder_screen.dart';
 import 'package:mead_hall/screens/dashboard_screen.dart';
+import 'package:mead_hall/sheet_pdf.dart';
 import 'package:mead_hall/storage.dart';
 import 'package:mead_hall/theme.dart';
 
@@ -76,6 +77,9 @@ void main() {
         tester.view.devicePixelRatio = 1;
         for (final cls in Content.of(rules).classes) {
           final c = hero(rules, cls, level);
+          final pdf = await tester.runAsync(() => buildSheetPdf(c));
+          expect(pdf, isNotNull, reason: '${cls.name} sheet');
+          expect(pdf!.length, greaterThan(1000), reason: '${cls.name} sheet');
           await tester.pumpWidget(MaterialApp(theme: buildTheme(), home: DashboardScreen(character: c)));
           await tester.pump();
           expect(tester.takeException(), isNull, reason: '${cls.name} dashboard');

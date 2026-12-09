@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../sheet_pdf.dart';
 import '../updater.dart';
 import '../widgets/game.dart';
 import '../widgets/update_banner.dart';
@@ -60,6 +61,10 @@ class _AboutScreenState extends State<AboutScreen> {
                 'SRD data converted from the 5e-bits/5e-database project (MIT licence).\n\n'
                 'Mead Hall is an unofficial fan project and is not affiliated with or endorsed by '
                 'Wizards of the Coast.'),
+          ),
+          const GamePanel(
+            title: 'Fan content',
+            child: Text(fanContentNotice),
           ),
           const GamePanel(
             title: 'Fonts',

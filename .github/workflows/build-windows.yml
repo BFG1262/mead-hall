@@ -26,6 +26,11 @@ jobs:
       - name: Render screens
         run: flutter test --update-goldens test/screens_test.dart
         continue-on-error: true
+      - name: Render printed sheets
+        continue-on-error: true
+        run: |
+          sudo apt-get install -y -q poppler-utils > /dev/null
+          for f in test/goldens/sheet-*.pdf; do pdftoppm -png -r 80 "$f" "${f%.pdf}"; done
       - name: Publish screenshots to the screenshots branch
         run: |
           mkdir /tmp/shots && cp -r test/goldens/* /tmp/shots/ || exit 0

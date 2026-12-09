@@ -7,6 +7,7 @@ import '../theme.dart';
 import '../widgets/game.dart';
 import 'builder_screen.dart';
 import 'dashboard_screen.dart';
+import 'sheet_screen.dart';
 
 class CharacterListScreen extends StatefulWidget {
   const CharacterListScreen({super.key});
@@ -128,10 +129,14 @@ class _CharacterListScreenState extends State<CharacterListScreen> {
                 PopupMenuButton<String>(
                   onSelected: (v) {
                     if (v == 'edit') _openBuilder(c);
+                    if (v == 'print') {
+                      Navigator.push(context, MaterialPageRoute(builder: (_) => SheetScreen(character: c)));
+                    }
                     if (v == 'delete') _delete(c);
                   },
                   itemBuilder: (_) => const [
                     PopupMenuItem(value: 'edit', child: Text('Edit / level up')),
+                    PopupMenuItem(value: 'print', child: Text('Print character sheet')),
                     PopupMenuItem(value: 'delete', child: Text('Delete')),
                   ],
                 ),

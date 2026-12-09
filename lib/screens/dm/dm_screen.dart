@@ -10,6 +10,7 @@ import '../../theme.dart';
 import '../../widgets/game.dart';
 import '../../widgets/roll_dialog.dart';
 import '../../widgets/roll_log.dart';
+import '../sheet_screen.dart';
 import 'campaign.dart';
 import 'monster_view.dart';
 
@@ -360,6 +361,11 @@ class _DmScreenState extends State<DmScreen> {
           Wrap(spacing: 6, children: [
             FilledButton.tonal(onPressed: () => changeHp(true), child: const Text('DAMAGE')),
             FilledButton.tonal(onPressed: () => changeHp(false), child: const Text('HEAL')),
+            IconButton(
+              tooltip: 'Print character sheet',
+              icon: const Icon(Icons.print),
+              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => SheetScreen(character: ch))),
+            ),
           ]),
         ]),
       ),

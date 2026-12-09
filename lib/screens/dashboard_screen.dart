@@ -15,6 +15,7 @@ import '../widgets/join_dialog.dart';
 import '../widgets/roll_dialog.dart';
 import '../widgets/roll_log.dart';
 import '../widgets/spell_card.dart';
+import 'sheet_screen.dart';
 
 /// The live sheet while playing: guided actions, spells, resources, HP and rolls.
 class DashboardScreen extends StatefulWidget {
@@ -295,6 +296,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     icon: const Icon(Icons.wifi, color: RK.red),
                     label: Text('IN ${cl.sessionName.toUpperCase()} · LEAVE'),
                   ),
+          ),
+          IconButton(
+            tooltip: 'Print character sheet',
+            icon: const Icon(Icons.print),
+            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => SheetScreen(character: c))),
           ),
           PopupMenuButton<String>(
             tooltip: 'Rest',
