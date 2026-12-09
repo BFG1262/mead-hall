@@ -147,7 +147,11 @@ pw.Widget _mainPage(Sheet s, _Fonts f) {
           height: 58,
           padding: const pw.EdgeInsets.fromLTRB(8, 6, 8, 4),
           child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
-            pw.Text(_t(_cut(c.name, 32)), style: pw.TextStyle(font: f.title, fontSize: 19, fontWeight: pw.FontWeight.bold)),
+            pw.FittedBox(
+              fit: pw.BoxFit.scaleDown,
+              alignment: pw.Alignment.centerLeft,
+              child: pw.Text(_t(_cut(c.name, 40)), maxLines: 1, style: pw.TextStyle(font: f.title, fontSize: 19, fontWeight: pw.FontWeight.bold)),
+            ),
             _label(f, 'Character name'),
           ]),
         ),
@@ -220,7 +224,7 @@ pw.Widget _abilityColumn(Sheet s, _Fonts f) {
           _t(_cut([
             ...?s.charClass?.proficiencies,
             ...?s.background?.tools,
-            if ((s.species?.languages ?? '').isNotEmpty) 'Languages: ${_cut(s.species!.languages, 90)}',
+            if ((s.species?.languages ?? '').isNotEmpty) 'Languages: ${_cut(s.species!.languages.split('. ').first.replaceAll(RegExp(r'^You can speak, read, and write '), ''), 90)}',
             if ((s.background?.languages ?? '').isNotEmpty) s.background!.languages,
           ].join(', '), 420)),
           style: const pw.TextStyle(fontSize: 6.5),
@@ -482,7 +486,11 @@ pw.Widget _spellPage(Sheet s, _Fonts f) {
           height: 46,
           padding: const pw.EdgeInsets.fromLTRB(8, 6, 8, 4),
           child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
-            pw.Text(_t(s.charClass?.name ?? ''), style: pw.TextStyle(font: f.title, fontSize: 16, fontWeight: pw.FontWeight.bold)),
+            pw.FittedBox(
+              fit: pw.BoxFit.scaleDown,
+              alignment: pw.Alignment.centerLeft,
+              child: pw.Text(_t(s.charClass?.name ?? ''), maxLines: 1, style: pw.TextStyle(font: f.title, fontSize: 16, fontWeight: pw.FontWeight.bold)),
+            ),
             _label(f, 'Spellcasting class'),
           ]),
         ),
