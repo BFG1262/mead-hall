@@ -66,7 +66,7 @@ Future<Uint8List> buildSheetPdf(Character c, {PdfPageFormat format = PdfPageForm
 // ---------------------------------------------------------------- pieces
 
 pw.Widget _label(_Fonts f, String text, {double size = 6.5, PdfColor color = _grey}) =>
-    pw.Text(_t(text.toUpperCase()), style: pw.TextStyle(font: f.bold, fontSize: size, color: color, letterSpacing: 0.6));
+    pw.Text(_t(text.toUpperCase()), textAlign: pw.TextAlign.center, style: pw.TextStyle(font: f.bold, fontSize: size, color: color, letterSpacing: 0.6));
 
 pw.Widget _box({required pw.Widget child, pw.EdgeInsets padding = const pw.EdgeInsets.all(5), double? height, double? width}) =>
     pw.Container(
@@ -189,7 +189,7 @@ pw.Widget _leftSection(Sheet s, _Fonts f) {
   return pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
     pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
       pw.SizedBox(
-        width: 62,
+        width: 66,
         child: pw.Column(children: [
           for (final a in abilityKeys)
             pw.Container(
@@ -197,7 +197,10 @@ pw.Widget _leftSection(Sheet s, _Fonts f) {
               margin: const pw.EdgeInsets.only(bottom: 5),
               decoration: pw.BoxDecoration(border: pw.Border.all(color: _line, width: 0.8), borderRadius: pw.BorderRadius.circular(6)),
               child: pw.Column(mainAxisAlignment: pw.MainAxisAlignment.spaceEvenly, children: [
-                _label(f, abilityNames[a]!, size: 5.5, color: _ink),
+                pw.Padding(
+                  padding: const pw.EdgeInsets.symmetric(horizontal: 3),
+                  child: pw.FittedBox(fit: pw.BoxFit.scaleDown, child: _label(f, abilityNames[a]!, size: 5.5, color: _ink)),
+                ),
                 pw.Text(signed(s.mod(a)), style: pw.TextStyle(font: f.bold, fontSize: 18)),
                 pw.Container(
                   padding: const pw.EdgeInsets.symmetric(horizontal: 7, vertical: 1),
@@ -492,15 +495,16 @@ pw.Widget _spellPage(Sheet s, _Fonts f) {
   for (final sp in spells) {
     groups.putIfAbsent(sp.level, () => []).add(sp);
   }
-  final maxLevel = s.maxSpellLevel;
-  final blocks = <pw.Widget>[
-    for (var l = 0; l <= (maxLevel > 0 ? maxLevel : 0); l++) _spellBlock(s, f, l, groups[l] ?? []),
+  // Like the original sheet: cantrips and levels 1-9 over three columns.
+  const layout = [
+    [0, 1, 2],
+    [3, 4, 5],
+    [6, 7, 8, 9],
   ];
-  // Spread the blocks over three columns.
-  final cols = <List<pw.Widget>>[[], [], []];
-  for (var i = 0; i < blocks.length; i++) {
-    cols[i < 2 ? 0 : (i < 5 ? 1 : 2)].add(blocks[i]);
-  }
+  final cols = [
+    for (final col in layout)
+      [for (final l in col) pw.Expanded(child: _spellBlock(s, f, l, groups[l] ?? [], col.length == 3 ? 12 : 8))],
+  ];
   return pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
     pw.Row(children: [
       pw.Expanded(
@@ -543,9 +547,10 @@ pw.Widget _spellPage(Sheet s, _Fonts f) {
   ]);
 }
 
-pw.Widget _spellBlock(Sheet s, _Fonts f, int level, List<Spell> list) {
+pw.Widget _spellBlock(Sheet s, _Fonts f, int level, List<Spell> list, int lines) {
   final slots = level == 0 ? 0 : (level <= s.spellSlots.length ? s.spellSlots[level - 1] : 0);
-  final blankLines = level == 0 ? 2 : 3;
+  final rem = lines - list.length;
+  final blankLines = rem < 1 ? 1 : rem;
   return pw.Container(
     margin: const pw.EdgeInsets.only(bottom: 6),
     child: _titled(
@@ -556,9 +561,9 @@ pw.Widget _spellBlock(Sheet s, _Fonts f, int level, List<Spell> list) {
           pw.Row(children: [
             _label(f, 'Slots', color: _ink),
             pw.SizedBox(width: 4),
-            for (var i = 0; i < slots; i++) _dot(false, size: 7),
+            if (slots > 0) ...[for (var i = 0; i < slots; i++) _dot(false, size: 7)] else pw.Text('-', style: const pw.TextStyle(fontSize: 7)),
           ]),
-        for (final sp in list.take(22))
+        for (final sp in list.take(lines))
           pw.Container(
             padding: const pw.EdgeInsets.symmetric(vertical: 1.4),
             decoration: const pw.BoxDecoration(border: pw.Border(bottom: pw.BorderSide(color: PdfColors.grey400, width: 0.4))),
