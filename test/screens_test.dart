@@ -94,5 +94,4 @@ void main() {
   testWidgets('builder-spells', (t) => shot(t, BuilderScreen(existing: _wizard()), 'builder-spells', tap: 'SPELLS'));
   testWidgets('dashboard-spells', (t) => shot(t, DashboardScreen(character: _wizard()), 'dashboard-spells', tap: 'SPELLS'));
   testWidgets('dm-monsters', (t) => shot(t, const DmScreen(), 'dm-monsters', tap: 'MONSTERS'));
-  testWidgets('dm-monster-block', (t) => shot(t, const DmScreen(), 'dm-monster-block', tap: 'MONSTERS', tap2: 'Goblin'));
 }

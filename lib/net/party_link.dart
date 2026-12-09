@@ -127,10 +127,11 @@ class PartyHost {
   Future<void> stop() async {
     _beaconTimer?.cancel();
     _beacon?.close();
-    for (final p in players.values) {
+    final all = players.values.toList();
+    players.clear();
+    for (final p in all) {
       await p.socket.close();
     }
-    players.clear();
     await _server?.close(force: true);
     _server = null;
     if (current == this) current = null;
