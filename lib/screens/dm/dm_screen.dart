@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../character.dart';
 import '../../content.dart';
 import '../../dice.dart';
+import '../../net/party_link.dart';
 import '../../rules.dart';
 import '../../storage.dart';
 import '../../theme.dart';
@@ -28,10 +29,105 @@ class _DmScreenState extends State<DmScreen> {
 
   RuleSet get content => Content.of(campaign?.rules ?? '2014');
 
+  PartyHost? get host => PartyHost.current;
+  List<String> addresses = [];
+
   @override
   void initState() {
     super.initState();
     _load();
+    host?.changes.addListener(_hostChanged);
+    localAddresses().then((a) {
+      if (mounted) setState(() => addresses = a);
+    });
+  }
+
+  @override
+  void dispose() {
+    host?.changes.removeListener(_hostChanged);
+    super.dispose();
+  }
+
+  void _hostChanged() {
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _startHost() async {
+    final h = PartyHost(campaign?.name ?? 'Mead Hall');
+    try {
+      await h.start();
+    } catch (e) {
+      _snack('Couldn\'t start hosting: $e');
+      return;
+    }
+    h.changes.addListener(_hostChanged);
+    setState(() {});
+    _snack('Hosting on port ${h.port}. Players can now join from their dashboard (Wi-Fi button).');
+  }
+
+  Future<void> _stopHost() async {
+    final h = host;
+    if (h == null) return;
+    h.changes.removeListener(_hostChanged);
+    await h.stop();
+    setState(() {});
+  }
+
+  bool _isRemote(Character ch) => host?.players.containsKey(ch.id) ?? false;
+
+  Future<void> _askForRoll() async {
+    final options = <(String, String, String)>[
+      ('Initiative', 'initiative', 'dex'),
+      for (final a in abilityKeys) ('${abilityNames[a]} save', 'save', a),
+      for (final a in abilityKeys) ('${abilityNames[a]} check', 'check', a),
+      for (final sk in skills.keys) ('${skillName(sk)} check', 'skill', sk),
+    ];
+    final pick = await showDialog<(String, String, String)>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('ASK EVERYONE TO ROLL'),
+        children: [
+          SizedBox(
+            width: 420,
+            height: 480,
+            child: ListView(children: [
+              for (final o in options)
+                ListTile(dense: true, title: Text(o.$1), onTap: () => Navigator.pop(ctx, o)),
+            ]),
+          ),
+        ],
+      ),
+    );
+    if (pick == null) return;
+    host?.requestRoll(pick.$1, pick.$2, pick.$3);
+    _snack('Asked the party for: ${pick.$1}. Their rolls show in the roll log.');
+  }
+
+  Future<void> _sendHandout() async {
+    final ctrl = TextEditingController();
+    final text = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('SEND A HANDOUT'),
+        content: SizedBox(
+          width: 480,
+          child: TextField(
+            controller: ctrl,
+            maxLines: 8,
+            autofocus: true,
+            decoration: const InputDecoration(hintText: 'A letter, a riddle, what they see in the room...'),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('CANCEL')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text), child: const Text('SEND TO PARTY')),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (text == null || text.trim().isEmpty) return;
+    host?.handout(text.trim());
+    _snack('Handout sent.');
   }
 
   Future<void> _load() async {
@@ -54,8 +150,10 @@ class _DmScreenState extends State<DmScreen> {
     _save();
   }
 
-  List<Character> get party =>
-      characters.where((c) => campaign!.partyIds.contains(c.id)).toList();
+  List<Character> get party => [
+        ...characters.where((c) => campaign!.partyIds.contains(c.id)),
+        ...?host?.players.values.map((p) => p.character),
+      ];
 
   void _snack(String t) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
 
@@ -101,6 +199,19 @@ class _DmScreenState extends State<DmScreen> {
             onSelectionChanged: (v) => _update(() => camp.rules = v.first),
           ),
           const SizedBox(width: 8),
+          if (host == null)
+            FilledButton.icon(
+              onPressed: _startHost,
+              icon: const Icon(Icons.wifi_tethering),
+              label: const Text('HOST ON WI-FI'),
+            )
+          else
+            TextButton.icon(
+              onPressed: _stopHost,
+              icon: const Icon(Icons.wifi_tethering, color: RK.red),
+              label: Text('LIVE ${addresses.isEmpty ? '' : addresses.first}:${host!.port} · '
+                  '${host!.players.length} PLAYERS · STOP'),
+            ),
           IconButton(tooltip: 'Reload heroes', onPressed: _load, icon: const Icon(Icons.refresh)),
           const SizedBox(width: 8),
         ],
@@ -139,9 +250,21 @@ class _DmScreenState extends State<DmScreen> {
         GamePanel(
           title: 'Who is playing?',
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('Tick the heroes on this PC that are in tonight\'s party. '
-                'When the Wi-Fi party link is added, players\' heroes will appear here automatically.',
-                style: TextStyle(color: RK.grey)),
+            Text(
+                host == null
+                    ? 'Tick the heroes on this PC that are in tonight\'s party, or click HOST ON WI-FI so '
+                        'players can join from their own PCs.'
+                    : 'Hosting. Players join from their dashboard with the Wi-Fi button '
+                        '(address ${addresses.join(' or ')} port ${host!.port}). Joined: '
+                        '${host!.players.values.map((p) => p.character.name).join(', ').isEmpty ? 'nobody yet' : host!.players.values.map((p) => p.character.name).join(', ')}',
+                style: const TextStyle(color: RK.grey)),
+            if (host != null) ...[
+              const SizedBox(height: 8),
+              Wrap(spacing: 8, children: [
+                FilledButton.icon(onPressed: _askForRoll, icon: const Icon(Icons.casino), label: const Text('ASK FOR A ROLL')),
+                OutlinedButton.icon(onPressed: _sendHandout, icon: const Icon(Icons.mail), label: const Text('SEND HANDOUT')),
+              ]),
+            ],
             const SizedBox(height: 8),
             if (characters.isEmpty) const Text('No heroes on this PC yet.'),
             Wrap(spacing: 8, runSpacing: 8, children: [
@@ -186,7 +309,11 @@ class _DmScreenState extends State<DmScreen> {
           ch.hpCurrent = hp > s.maxHp ? s.maxHp : hp;
         }
       });
-      await Storage.save(ch);
+      if (_isRemote(ch)) {
+        host!.setHp(ch.id, ch.hpCurrent!);
+      } else {
+        await Storage.save(ch);
+      }
     }
 
     return SizedBox(
@@ -288,6 +415,8 @@ class _DmScreenState extends State<DmScreen> {
         }
       }
     });
+    final now = camp.combatants[camp.turn];
+    host?.announceTurn(now.name, now.characterId);
   }
 
   Widget _initiativeTab() {
@@ -447,6 +576,10 @@ class _DmScreenState extends State<DmScreen> {
   /// Keep a player's sheet in step when the DM changes their HP in the tracker.
   Future<void> _syncPc(Combatant c) async {
     if (c.characterId == null) return;
+    if (host?.players.containsKey(c.characterId) ?? false) {
+      host!.setHp(c.characterId!, c.hp);
+      return;
+    }
     for (final ch in characters) {
       if (ch.id == c.characterId) {
         ch.hpCurrent = c.hp;

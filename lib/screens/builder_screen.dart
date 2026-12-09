@@ -1040,7 +1040,7 @@ class _BuilderScreenState extends State<BuilderScreen> {
           highlight: problems.isEmpty,
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(c.name.isEmpty ? '(no name)' : c.name, style: theme.textTheme.headlineMedium),
-            Text('Level ${c.level} ${s.subrace?.name ?? s.species?.name ?? '?'} ${s.charClass?.name ?? '?'}'
+            Text('Level ${c.level} ${s.speciesName} ${s.charClass?.name ?? '?'}'
                 '${s.subclass != null ? ' (${s.subclass!.name})' : ''} · ${s.background?.name ?? '?'} · ${c.rules} rules',
                 style: const TextStyle(color: RK.grey)),
             const SizedBox(height: 16),

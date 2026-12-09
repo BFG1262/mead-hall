@@ -1,0 +1,341 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+
+import '../character.dart';
+import '../dice.dart';
+import '../rules.dart';
+
+/// Ports used on the local Wi-Fi.
+const hostPort = 47474;
+const beaconPort = 47475;
+const appTag = 'meadhall';
+const protocolVersion = 1;
+
+/// What other players are allowed to see of a character, following that
+/// player's sharing settings.
+Map<String, dynamic> publicView(Character c) {
+  final s = Sheet(c);
+  final share = c.sharing;
+  return {
+    'id': c.id,
+    'name': c.name,
+    'level': c.level,
+    'species': s.speciesName,
+    'class': s.charClass?.name ?? '',
+    if (share['ac'] ?? false) 'ac': s.armorClass,
+    if (share['hpExact'] ?? false) ...{'hp': s.hpCurrent, 'maxHp': s.maxHp},
+    if (share['hpStatus'] ?? false) 'health': s.healthStatus,
+    if (share['conditions'] ?? false) 'conditions': c.conditions,
+    if (share['spells'] ?? false) 'spells': [...s.chosenCantrips, ...s.chosenSpells].map((x) => x.name).toList(),
+    if (share['slots'] ?? false)
+      'slots': [for (var i = 0; i < s.spellSlots.length; i++) if (s.spellSlots[i] > 0) 'L${i + 1} ${s.slotsLeft(i + 1)}/${s.spellSlots[i]}'],
+    if (share['inventory'] ?? false) 'inventory': c.inventory,
+    if (share['gold'] ?? false) 'gold': c.gold,
+    if (share['notes'] ?? false) 'notes': c.notes,
+  };
+}
+
+Map<String, dynamic> rollToJson(RollResult r) => {
+      'label': r.label,
+      'expr': r.expr,
+      'sides': r.sides,
+      'values': r.values,
+      'modifier': r.modifier,
+      'real': r.realDice,
+      'pair': r.d20Pair,
+    };
+
+RollResult rollFromJson(Map<String, dynamic> j) => RollResult(
+      label: (j['label'] as String?) ?? '',
+      expr: (j['expr'] as String?) ?? '',
+      sides: ((j['sides'] as List?) ?? []).map((e) => (e as num).toInt()).toList(),
+      values: ((j['values'] as List?) ?? []).map((e) => (e as num).toInt()).toList(),
+      modifier: (j['modifier'] as num?)?.toInt() ?? 0,
+      realDice: (j['real'] as bool?) ?? false,
+      d20Pair: ((j['pair'] as List?) ?? []).map((e) => (e as num).toInt()).toList(),
+    );
+
+/// Local IPv4 addresses, for showing the DM where they're hosting.
+Future<List<String>> localAddresses() async {
+  try {
+    final list = await NetworkInterface.list(type: InternetAddressType.IPv4, includeLoopback: false);
+    return [for (final i in list) for (final a in i.addresses) a.address];
+  } catch (_) {
+    return [];
+  }
+}
+
+// ======================================================================
+// DM side
+// ======================================================================
+
+class RemotePlayer {
+  final WebSocket socket;
+  Character character;
+  RemotePlayer(this.socket, this.character);
+}
+
+/// Runs on the DM's PC. Players connect to it over the Wi-Fi.
+class PartyHost {
+  static PartyHost? current;
+
+  HttpServer? _server;
+  RawDatagramSocket? _beacon;
+  Timer? _beaconTimer;
+  String sessionName;
+  final players = <String, RemotePlayer>{};
+  final changes = ValueNotifier<int>(0);
+  int get port => _server?.port ?? 0;
+  bool get running => _server != null;
+
+  PartyHost(this.sessionName);
+
+  Future<void> start({int port = hostPort, bool beacon = true}) async {
+    try {
+      _server = await HttpServer.bind(InternetAddress.anyIPv4, port);
+    } on SocketException {
+      _server = await HttpServer.bind(InternetAddress.anyIPv4, 0);
+    }
+    _server!.listen(_onRequest, onError: (_) {});
+    if (beacon) await _startBeacon();
+    current = this;
+    _changed();
+  }
+
+  Future<void> _startBeacon() async {
+    try {
+      _beacon = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
+      _beacon!.broadcastEnabled = true;
+      void send() {
+        final msg = utf8.encode(jsonEncode(
+            {'app': appTag, 'v': protocolVersion, 'name': sessionName, 'port': port}));
+        try {
+          _beacon?.send(msg, InternetAddress('255.255.255.255'), beaconPort);
+        } catch (_) {}
+      }
+
+      send();
+      _beaconTimer = Timer.periodic(const Duration(seconds: 2), (_) => send());
+    } catch (_) {
+      // Broadcast not allowed on this network: players can still type the address.
+    }
+  }
+
+  Future<void> stop() async {
+    _beaconTimer?.cancel();
+    _beacon?.close();
+    for (final p in players.values) {
+      await p.socket.close();
+    }
+    players.clear();
+    await _server?.close(force: true);
+    _server = null;
+    if (current == this) current = null;
+    _changed();
+  }
+
+  void _changed() => changes.value++;
+
+  Future<void> _onRequest(HttpRequest req) async {
+    if (!WebSocketTransformer.isUpgradeRequest(req)) {
+      req.response
+        ..statusCode = 200
+        ..write('Mead Hall session: $sessionName');
+      await req.response.close();
+      return;
+    }
+    final ws = await WebSocketTransformer.upgrade(req);
+    String? playerId;
+    ws.listen((data) {
+      try {
+        final msg = jsonDecode(data as String) as Map<String, dynamic>;
+        switch (msg['type']) {
+          case 'hello':
+          case 'update':
+            final ch = Character.fromJson(msg['character'] as Map<String, dynamic>);
+            playerId = ch.id;
+            final existing = players[ch.id];
+            if (existing == null) {
+              players[ch.id] = RemotePlayer(ws, ch);
+              _send(ws, {'type': 'welcome', 'session': sessionName});
+            } else {
+              existing.character = ch;
+            }
+            _broadcastParty();
+            _changed();
+          case 'roll':
+            final r = rollFromJson(msg['roll'] as Map<String, dynamic>);
+            addRemoteRoll(r);
+        }
+      } catch (_) {}
+    }, onDone: () {
+      if (playerId != null && players[playerId]?.socket == ws) {
+        players.remove(playerId);
+        _broadcastParty();
+        _changed();
+      }
+    }, onError: (_) {});
+  }
+
+  void _send(WebSocket ws, Map<String, dynamic> msg) {
+    try {
+      ws.add(jsonEncode(msg));
+    } catch (_) {}
+  }
+
+  void _broadcastParty() {
+    for (final p in players.values) {
+      final others = [
+        for (final o in players.values)
+          if (o.character.id != p.character.id) publicView(o.character),
+      ];
+      _send(p.socket, {'type': 'party', 'members': others});
+    }
+  }
+
+  void sendToAll(Map<String, dynamic> msg) {
+    for (final p in players.values) {
+      _send(p.socket, msg);
+    }
+  }
+
+  void sendTo(String characterId, Map<String, dynamic> msg) {
+    final p = players[characterId];
+    if (p != null) _send(p.socket, msg);
+  }
+
+  void setHp(String characterId, int hp) {
+    final p = players[characterId];
+    if (p == null) return;
+    p.character.hpCurrent = hp;
+    sendTo(characterId, {'type': 'setHp', 'hp': hp});
+    _broadcastParty();
+    _changed();
+  }
+
+  void requestRoll(String label, String kind, String key) =>
+      sendToAll({'type': 'rollRequest', 'label': label, 'kind': kind, 'key': key});
+
+  void handout(String text, {String? to}) {
+    final msg = {'type': 'handout', 'text': text};
+    if (to == null) {
+      sendToAll(msg);
+    } else {
+      sendTo(to, msg);
+    }
+  }
+
+  void announceTurn(String name, String? characterId) {
+    sendToAll({'type': 'turnOf', 'name': name});
+    if (characterId != null) sendTo(characterId, {'type': 'yourTurn'});
+  }
+}
+
+/// Adds a roll that came from another device to this device's log.
+void addRemoteRoll(RollResult r) {
+  rollLog.value = [r, ...rollLog.value].take(200).toList();
+}
+
+// ======================================================================
+// Player side
+// ======================================================================
+
+class FoundSession {
+  final String name;
+  final String address;
+  final int port;
+  FoundSession(this.name, this.address, this.port);
+}
+
+/// Listens for DM sessions announced on the Wi-Fi.
+class SessionFinder {
+  RawDatagramSocket? _socket;
+  final found = ValueNotifier<List<FoundSession>>([]);
+  String? error;
+
+  Future<void> start() async {
+    try {
+      _socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, beaconPort, reuseAddress: true);
+      _socket!.listen((e) {
+        if (e != RawSocketEvent.read) return;
+        final dg = _socket?.receive();
+        if (dg == null) return;
+        try {
+          final msg = jsonDecode(utf8.decode(dg.data)) as Map<String, dynamic>;
+          if (msg['app'] != appTag) return;
+          final s = FoundSession((msg['name'] as String?) ?? 'Mead Hall', dg.address.address,
+              (msg['port'] as num?)?.toInt() ?? hostPort);
+          if (!found.value.any((f) => f.address == s.address && f.port == s.port)) {
+            found.value = [...found.value, s];
+          }
+        } catch (_) {}
+      });
+    } catch (e) {
+      error = '$e';
+    }
+  }
+
+  void stop() {
+    _socket?.close();
+    _socket = null;
+  }
+}
+
+/// A player's connection to the DM.
+class PartyClient {
+  static final current = ValueNotifier<PartyClient?>(null);
+
+  final WebSocket _ws;
+  final String sessionName;
+  final String address;
+  final members = ValueNotifier<List<Map<String, dynamic>>>([]);
+  final events = StreamController<Map<String, dynamic>>.broadcast();
+  bool connected = true;
+
+  PartyClient._(this._ws, this.sessionName, this.address);
+
+  static Future<PartyClient> connect(String address, int port, Character c, {String name = 'Mead Hall'}) async {
+    final ws = await WebSocket.connect('ws://$address:$port').timeout(const Duration(seconds: 6));
+    final client = PartyClient._(ws, name, '$address:$port');
+    ws.listen((data) {
+      try {
+        final msg = jsonDecode(data as String) as Map<String, dynamic>;
+        if (msg['type'] == 'party') {
+          client.members.value =
+              ((msg['members'] as List?) ?? []).map((e) => e as Map<String, dynamic>).toList();
+        } else {
+          client.events.add(msg);
+        }
+      } catch (_) {}
+    }, onDone: () {
+      client.connected = false;
+      client.events.add({'type': 'disconnected'});
+      if (current.value == client) current.value = null;
+    }, onError: (_) {});
+    client._send({'type': 'hello', 'character': c.toJson()});
+    current.value = client;
+    onLocalRoll = (r) => client.sendRoll(r);
+    return client;
+  }
+
+  void _send(Map<String, dynamic> msg) {
+    if (!connected) return;
+    try {
+      _ws.add(jsonEncode(msg));
+    } catch (_) {}
+  }
+
+  void sendUpdate(Character c) => _send({'type': 'update', 'character': c.toJson()});
+
+  void sendRoll(RollResult r) => _send({'type': 'roll', 'roll': rollToJson(r)});
+
+  Future<void> leave() async {
+    connected = false;
+    onLocalRoll = null;
+    await _ws.close();
+    if (current.value == this) current.value = null;
+  }
+}

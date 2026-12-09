@@ -104,8 +104,12 @@ class RollResult {
 /// Every roll made this session, newest first.
 final rollLog = ValueNotifier<List<RollResult>>([]);
 
-void logRoll(RollResult r) {
+/// Set while connected to a DM, so rolls are shared with the table.
+void Function(RollResult)? onLocalRoll;
+
+void logRoll(RollResult r, {bool share = true}) {
   rollLog.value = [r, ...rollLog.value].take(200).toList();
+  if (share) onLocalRoll?.call(r);
 }
 
 /// Rolls in the app.

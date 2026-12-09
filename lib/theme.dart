@@ -114,7 +114,7 @@ ThemeData buildTheme() {
       selectedColor: RK.redDark,
       side: const BorderSide(color: RK.line),
       checkmarkColor: RK.white,
-      labelStyle: const TextStyle(color: RK.white),
+      labelStyle: textTheme.bodyMedium?.copyWith(color: RK.white),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
     ),
     dividerTheme: const DividerThemeData(color: RK.line, thickness: 1),

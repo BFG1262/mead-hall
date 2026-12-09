@@ -137,8 +137,8 @@ class _CharacterListScreenState extends State<CharacterListScreen> {
                 ),
               ]),
               const SizedBox(height: 10),
-              Text('${s.subrace?.name ?? s.species?.name ?? '?'}'
-                  '${s.subclass != null ? '  ·  ${s.subclass!.name}' : ''}'),
+              Text(s.speciesName +
+                  (s.subclass != null ? '  ·  ${s.subclass!.name}' : '')),
               Text('${c.rules} rules', style: const TextStyle(color: RK.grey, fontSize: 12)),
               const SizedBox(height: 10),
               HealthBar(current: s.hpCurrent, max: s.maxHp, temp: c.hpTemp),

@@ -58,7 +58,7 @@ jobs:
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
 
       - name: Run tests
-        run: flutter test test/rules_test.dart
+        run: flutter test test/rules_test.dart test/net_test.dart
 
       - name: Build
         run: flutter build windows --release

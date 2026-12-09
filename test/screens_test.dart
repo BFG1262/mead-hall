@@ -68,7 +68,7 @@ void main() {
     await Storage.save(_wizard());
   });
 
-  Future<void> shot(WidgetTester tester, Widget w, String name) async {
+  Future<void> shot(WidgetTester tester, Widget w, String name, {String? tap, String? tap2}) async {
     tester.view.physicalSize = const Size(1600, 1000);
     tester.view.devicePixelRatio = 1;
     await tester.runAsync(() async {
@@ -76,6 +76,13 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 300));
     });
     await tester.pump(const Duration(milliseconds: 500));
+    for (final t in [tap, tap2]) {
+      if (t == null) continue;
+      await tester.tap(find.text(t).first);
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pump(const Duration(milliseconds: 600));
+    }
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/$name.png'));
   }
 
@@ -83,4 +90,9 @@ void main() {
   testWidgets('builder', (t) => shot(t, BuilderScreen(existing: _wizard()), 'builder'));
   testWidgets('dashboard', (t) => shot(t, DashboardScreen(character: _wizard()), 'dashboard'));
   testWidgets('dm', (t) => shot(t, const DmScreen(), 'dm'));
+  testWidgets('builder-class', (t) => shot(t, BuilderScreen(existing: _wizard()), 'builder-class', tap: 'CLASS'));
+  testWidgets('builder-spells', (t) => shot(t, BuilderScreen(existing: _wizard()), 'builder-spells', tap: 'SPELLS'));
+  testWidgets('dashboard-spells', (t) => shot(t, DashboardScreen(character: _wizard()), 'dashboard-spells', tap: 'SPELLS'));
+  testWidgets('dm-monsters', (t) => shot(t, const DmScreen(), 'dm-monsters', tap: 'MONSTERS'));
+  testWidgets('dm-monster-block', (t) => shot(t, const DmScreen(), 'dm-monster-block', tap: 'MONSTERS', tap2: 'Goblin'));
 }

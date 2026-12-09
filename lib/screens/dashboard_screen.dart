@@ -1,13 +1,17 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../character.dart';
 import '../content.dart';
 import '../dice.dart';
+import '../net/party_link.dart';
 import '../rules.dart';
 import '../storage.dart';
 import '../theme.dart';
 import '../widgets/attack_card.dart';
 import '../widgets/game.dart';
+import '../widgets/join_dialog.dart';
 import '../widgets/roll_dialog.dart';
 import '../widgets/roll_log.dart';
 import '../widgets/spell_card.dart';
@@ -33,9 +37,99 @@ class _DashboardScreenState extends State<DashboardScreen> {
   bool get beginner => c.beginnerMode;
   bool get realDice => c.diceMode == 'real';
 
+  StreamSubscription<Map<String, dynamic>>? _sub;
+  PartyClient? get client => PartyClient.current.value;
+
+  @override
+  void initState() {
+    super.initState();
+    final cl = client;
+    if (cl != null) _listen(cl);
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    super.dispose();
+  }
+
   void _update(VoidCallback f) {
     setState(f);
     Storage.save(c);
+    client?.sendUpdate(c);
+  }
+
+  void _listen(PartyClient cl) {
+    _sub?.cancel();
+    _sub = cl.events.stream.listen(_onEvent);
+    cl.sendUpdate(c);
+  }
+
+  Future<void> _join() async {
+    final cl = await showJoinDialog(context, c);
+    if (cl == null || !mounted) return;
+    _listen(cl);
+    setState(() {});
+    _snack('Joined ${cl.sessionName}. The DM can now see ${c.name}.');
+  }
+
+  Future<void> _leave() async {
+    await client?.leave();
+    _sub?.cancel();
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _onEvent(Map<String, dynamic> msg) async {
+    if (!mounted) return;
+    switch (msg['type']) {
+      case 'setHp':
+        final hp = (msg['hp'] as num?)?.toInt();
+        if (hp != null) {
+          setState(() => c.hpCurrent = hp);
+          Storage.save(c);
+        }
+      case 'yourTurn':
+        _newTurn();
+        _snack('It\'s your turn, ${c.name}!');
+      case 'turnOf':
+        if (msg['name'] != c.name) _snack('${msg['name']}\'s turn.');
+      case 'handout':
+        await showDialog<void>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('FROM THE DM'),
+            content: SingleChildScrollView(child: Text('${msg['text']}')),
+            actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('GOT IT'))],
+          ),
+        );
+      case 'rollRequest':
+        final label = '${msg['label']}';
+        final kind = '${msg['kind']}';
+        final key = '${msg['key']}';
+        final sh = s;
+        final mod = kind == 'save'
+            ? sh.save(key)
+            : kind == 'skill'
+                ? sh.skill(key)
+                : kind == 'initiative'
+                    ? sh.initiative
+                    : sh.mod(key);
+        final go = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('THE DM ASKS FOR A ROLL'),
+            content: Text('Roll $label: ${_d20(mod)}'),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('LATER')),
+              FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('ROLL')),
+            ],
+          ),
+        );
+        if (go == true) await _roll(label, _d20(mod));
+      case 'disconnected':
+        _snack('Lost the connection to the DM.');
+        setState(() {});
+    }
   }
 
   Future<RollResult?> _roll(String label, String expr, {bool adv = true, String? help}) {
@@ -192,6 +286,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
             onSelectionChanged: (v) => _update(() => c.diceMode = v.first),
           ),
           const SizedBox(width: 8),
+          ValueListenableBuilder<PartyClient?>(
+            valueListenable: PartyClient.current,
+            builder: (context, cl, _) => cl == null
+                ? IconButton(tooltip: 'Join a game on the Wi-Fi', icon: const Icon(Icons.wifi), onPressed: _join)
+                : TextButton.icon(
+                    onPressed: _leave,
+                    icon: const Icon(Icons.wifi, color: RK.red),
+                    label: Text('IN ${cl.sessionName.toUpperCase()} · LEAVE'),
+                  ),
+          ),
           PopupMenuButton<String>(
             tooltip: 'Rest',
             icon: const Icon(Icons.bedtime),
@@ -265,7 +369,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       GamePanel(
         highlight: true,
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('Level ${c.level} ${sh.subrace?.name ?? sh.species?.name ?? ''} ${sh.charClass?.name ?? ''}',
+          Text('Level ${c.level} ${sh.speciesName} ${sh.charClass?.name ?? ''}',
               style: theme.textTheme.titleMedium),
           if (sh.subclass != null) Text(sh.subclass!.name, style: const TextStyle(color: RK.grey)),
           const SizedBox(height: 10),
@@ -296,6 +400,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ],
         ]),
       ),
+      if (client != null) _partyPanel(client!),
       Wrap(spacing: 6, runSpacing: 6, alignment: WrapAlignment.center, children: [
         StatBadge(label: 'AC', value: '${sh.armorClass}', accent: true),
         StatBadge(
@@ -332,7 +437,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   const Spacer(),
                   TextButton(
                     onPressed: () => _roll('${abilityNames[a]} save', _d20(sh.save(a))),
-                    child: Text('SAVE ${signed(sh.save(a))}${sh.saveProf(a) ? ' ★' : ''}'),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      Text('SAVE ${signed(sh.save(a))}'),
+                      if (sh.saveProf(a)) const Icon(Icons.star, size: 14, color: RK.red),
+                    ]),
                   ),
                 ]),
               ),
@@ -366,6 +474,43 @@ class _DashboardScreenState extends State<DashboardScreen> {
         ]),
       ),
     ];
+  }
+
+  Widget _partyPanel(PartyClient cl) {
+    return ValueListenableBuilder<List<Map<String, dynamic>>>(
+      valueListenable: cl.members,
+      builder: (context, members, _) => GamePanel(
+        title: 'Party',
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          if (members.isEmpty) const Text('No one else has joined yet.', style: TextStyle(color: RK.grey)),
+          for (final m in members)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('${m['name']}', style: const TextStyle(fontFamily: titleFont, fontWeight: FontWeight.w700)),
+                Text('Level ${m['level']} ${m['species']} ${m['class']}', style: const TextStyle(color: RK.grey, fontSize: 12)),
+                if (m['hp'] != null)
+                  HealthBar(current: (m['hp'] as num).toInt(), max: (m['maxHp'] as num).toInt())
+                else if (m['health'] != null)
+                  Text('${m['health']}',
+                      style: TextStyle(
+                          color: m['health'] == 'Healthy' ? RK.white : RK.red, fontWeight: FontWeight.bold)),
+                Text([
+                  if (m['ac'] != null) 'AC ${m['ac']}',
+                  if (m['conditions'] is List && (m['conditions'] as List).isNotEmpty)
+                    (m['conditions'] as List).join(', '),
+                  if (m['slots'] is List) 'Slots ${(m['slots'] as List).join(' ')}',
+                  if (m['gold'] != null) '${m['gold']} gp',
+                ].join(' · '), style: const TextStyle(fontSize: 12)),
+                if (m['spells'] is List && (m['spells'] as List).isNotEmpty)
+                  Text('Spells: ${(m['spells'] as List).join(', ')}', style: const TextStyle(fontSize: 12, color: RK.grey)),
+                if (m['inventory'] is String && (m['inventory'] as String).isNotEmpty)
+                  Text('Gear: ${m['inventory']}', style: const TextStyle(fontSize: 12, color: RK.grey)),
+              ]),
+            ),
+        ]),
+      ),
+    );
   }
 
   // ---------- Combat tab ----------
@@ -596,7 +741,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Widget _turnChip(String label, bool used, ValueChanged<bool> onChanged) => FilterChip(
-        label: Text(used ? '$label ✓' : label),
+        label: Text(label),
         selected: used,
         onSelected: onChanged,
       );
@@ -746,6 +891,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           onChanged: (v) {
             c.inventory = v;
             Storage.save(c);
+            client?.sendUpdate(c);
           },
         ),
       ),
@@ -765,6 +911,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           onChanged: (v) {
             c.notes = v;
             Storage.save(c);
+            client?.sendUpdate(c);
           },
         ),
       ),

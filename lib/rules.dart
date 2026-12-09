@@ -23,6 +23,16 @@ class Sheet {
     return null;
   }
 
+  /// "High Elf", "Dragonborn (Red)", "Hill Dwarf"...
+  String get speciesName {
+    final sp = species;
+    final sub = subrace;
+    if (sp == null) return '?';
+    if (sub == null) return sp.name;
+    if (sub.name.contains(': ')) return '${sp.name} (${sub.name.split(': ').last})';
+    return sub.name;
+  }
+
   CharClass? get charClass => content.classById(c.classId);
   Background? get background => content.backgroundById(c.backgroundId);
   ClassLevel? get classLevel => charClass?.at(c.level);
