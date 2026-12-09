@@ -1,0 +1,60 @@
+name: Build Windows app
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Generate the Windows project files
+        shell: pwsh
+        run: |
+          flutter create --platforms=windows --org za.co.runitek --project-name mead_hall .
+          Remove-Item test/widget_test.dart -ErrorAction SilentlyContinue
+          (Get-Content windows/runner/main.cpp) -replace 'L"mead_hall"', 'L"Mead Hall"' | Set-Content windows/runner/main.cpp
+          (Get-Content windows/CMakeLists.txt) -replace 'set\(BINARY_NAME "mead_hall"\)', 'set(BINARY_NAME "MeadHall")' | Set-Content windows/CMakeLists.txt
+
+      - name: Get packages
+        run: flutter pub get
+
+      - name: Check the code
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+
+      - name: Run tests
+        run: flutter test
+
+      - name: Build
+        run: flutter build windows --release
+
+      - name: Package
+        shell: pwsh
+        run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath MeadHall-windows.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MeadHall-windows
+          path: MeadHall-windows.zip
+
+      - name: Publish release
+        if: github.event_name == 'push'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.1.${{ github.run_number }}
+          name: Mead Hall 0.1 (build ${{ github.run_number }})
+          body: |
+            Download MeadHall-windows.zip, unzip it anywhere, and run MeadHall.exe.
+            Built from ${{ github.sha }}.
+          files: MeadHall-windows.zip
