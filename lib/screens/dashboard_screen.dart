@@ -5,17 +5,14 @@ import '../content.dart';
 import '../dice.dart';
 import '../rules.dart';
 import '../storage.dart';
+import '../theme.dart';
 import '../widgets/attack_card.dart';
+import '../widgets/game.dart';
 import '../widgets/roll_dialog.dart';
 import '../widgets/roll_log.dart';
+import '../widgets/spell_card.dart';
 
-const _conditions = [
-  'Blinded', 'Charmed', 'Deafened', 'Exhaustion', 'Frightened', 'Grappled',
-  'Incapacitated', 'Invisible', 'Paralyzed', 'Petrified', 'Poisoned', 'Prone',
-  'Restrained', 'Stunned', 'Unconscious',
-];
-
-/// The live sheet while playing: guided actions, turn guide, HP and rolls.
+/// The live sheet while playing: guided actions, spells, resources, HP and rolls.
 class DashboardScreen extends StatefulWidget {
   final Character character;
   const DashboardScreen({super.key, required this.character});
@@ -28,7 +25,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
   late Character c = widget.character;
   Sheet get s => Sheet(c);
 
-  // Turn guide (not saved; resets each turn)
   bool actionUsed = false;
   bool bonusUsed = false;
   bool reactionUsed = false;
@@ -42,8 +38,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     Storage.save(c);
   }
 
-  Future<RollResult?> _roll(String label, String expr,
-      {bool adv = true, String? help}) {
+  Future<RollResult?> _roll(String label, String expr, {bool adv = true, String? help}) {
     return showRollDialog(context,
         label: '${c.name}: $label',
         expr: DiceExpr.parse(expr),
@@ -55,30 +50,35 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   String _d20(int mod) => mod == 0 ? '1d20' : '1d20${signed(mod)}';
 
+  void _snack(String text) =>
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+
   // ---------- HP ----------
 
-  Future<void> _changeHp(bool damage) async {
-    final ctrl = TextEditingController();
-    final amount = await showDialog<int>(
+  Future<int?> _askNumber(String title, {String initial = ''}) async {
+    final ctrl = TextEditingController(text: initial);
+    final v = await showDialog<int>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(damage ? 'Take damage' : 'Heal'),
+        title: Text(title),
         content: TextField(
           controller: ctrl,
           autofocus: true,
           keyboardType: TextInputType.number,
-          decoration: const InputDecoration(labelText: 'Amount'),
-          onSubmitted: (v) => Navigator.pop(ctx, int.tryParse(v)),
+          onSubmitted: (t) => Navigator.pop(ctx, int.tryParse(t)),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          FilledButton(
-              onPressed: () => Navigator.pop(ctx, int.tryParse(ctrl.text)),
-              child: const Text('OK')),
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('CANCEL')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, int.tryParse(ctrl.text)), child: const Text('OK')),
         ],
       ),
     );
     ctrl.dispose();
+    return v;
+  }
+
+  Future<void> _changeHp(bool damage) async {
+    final amount = await _askNumber(damage ? 'Take damage' : 'Heal');
     if (amount == null || amount <= 0) return;
     _update(() {
       if (damage) {
@@ -93,64 +93,69 @@ class _DashboardScreenState extends State<DashboardScreen> {
       } else {
         final hp = s.hpCurrent + amount;
         c.hpCurrent = hp > s.maxHp ? s.maxHp : hp;
+        if (c.hpCurrent! > 0) {
+          c.deathSuccesses = 0;
+          c.deathFailures = 0;
+        }
       }
     });
   }
 
-  Future<void> _setTempHp() async {
-    final ctrl = TextEditingController(text: '${c.hpTemp}');
-    final v = await showDialog<int>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Temporary hit points'),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          keyboardType: TextInputType.number,
-          onSubmitted: (t) => Navigator.pop(ctx, int.tryParse(t)),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          FilledButton(
-              onPressed: () => Navigator.pop(ctx, int.tryParse(ctrl.text)),
-              child: const Text('OK')),
-        ],
-      ),
-    );
-    ctrl.dispose();
-    if (v != null && v >= 0) _update(() => c.hpTemp = v);
+  Future<void> _deathSave() async {
+    final r = await _roll('Death save', '1d20', adv: false,
+        help: '10 or higher is a success. A natural 20 brings you back with 1 HP. A natural 1 counts as two failures.');
+    if (r == null) return;
+    final nat = r.natural ?? r.total;
+    _update(() {
+      if (nat == 20) {
+        c.hpCurrent = 1;
+        c.deathSuccesses = 0;
+        c.deathFailures = 0;
+      } else if (nat == 1) {
+        c.deathFailures += 2;
+      } else if (r.total >= 10) {
+        c.deathSuccesses++;
+      } else {
+        c.deathFailures++;
+      }
+    });
+    if (c.deathSuccesses >= 3) _snack('Three successes: you are stable at 0 HP.');
+    if (c.deathFailures >= 3) _snack('Three failures... your hero has fallen.');
   }
 
   // ---------- Rests ----------
 
   void _shortRest() {
     _update(() {
-      if (s.is2024) {
-        c.secondWindUsed = c.secondWindUsed > 0 ? c.secondWindUsed - 1 : 0;
-      } else {
-        c.secondWindUsed = 0;
-      }
-      c.actionSurgeUsed = 0;
+      s.resources.forEach((name, r) {
+        if (r.rest == 'short') {
+          if (s.is2024 && (name == 'Second Wind' || name == 'Channel Divinity' || name == 'Wild Shape')) {
+            final used = c.resourcesUsed[name] ?? 0;
+            c.resourcesUsed[name] = used > 0 ? used - 1 : 0;
+          } else {
+            c.resourcesUsed[name] = 0;
+          }
+        }
+      });
+      if (s.pactMagic) c.slotsUsed = List.filled(9, 0);
     });
-    _snack('Short rest done. Second Wind and Action Surge recovered. '
-        'You can also spend Hit Dice (d${s.hitDie} + Con each) to heal: use the Heal button.');
+    _snack('Short rest done. Short-rest abilities recovered${s.pactMagic ? ' and Pact Magic slots restored' : ''}. '
+        'Spend Hit Dice (d${s.hitDie} + Con) with the Heal button if you need HP.');
   }
 
   void _longRest() {
     _update(() {
       c.hpCurrent = null;
       c.hpTemp = 0;
-      c.secondWindUsed = 0;
-      c.actionSurgeUsed = 0;
-      if (s.species?.traits.any((t) => t.name == 'Resourceful') ?? false) {
-        c.heroicInspiration = true;
-      }
+      c.resourcesUsed = {};
+      c.slotsUsed = List.filled(9, 0);
+      c.raging = false;
+      c.deathSuccesses = 0;
+      c.deathFailures = 0;
+      if (s.hasTrait('Resourceful')) c.heroicInspiration = true;
     });
-    _snack('Long rest done. HP and all uses are back to full.');
+    _snack('Long rest done. HP, spell slots and all abilities are back to full.');
   }
-
-  void _snack(String text) =>
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
 
   void _newTurn() => setState(() {
         actionUsed = false;
@@ -159,27 +164,34 @@ class _DashboardScreenState extends State<DashboardScreen> {
         moved = false;
       });
 
+  bool _spendSlot(int level) {
+    if (s.slotsLeft(level) <= 0) return false;
+    _update(() => c.slotsUsed[level - 1]++);
+    return true;
+  }
+
   // ---------- Build ----------
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text('${c.name} - ${s.species?.name ?? ''} ${s.charClass?.name ?? ''} ${c.level}'),
+    final sheet = s;
+    return DefaultTabController(
+      length: sheet.isCaster ? 5 : 4,
+      child: GameScaffold(
+        title: c.name,
         actions: [
-          Row(children: [
-            const Text('Beginner mode'),
-            Switch(value: beginner, onChanged: (v) => _update(() => c.beginnerMode = v)),
-          ]),
-          const SizedBox(width: 12),
+          const Text('BEGINNER', style: TextStyle(fontFamily: titleFont, fontSize: 12)),
+          Switch(value: beginner, onChanged: (v) => _update(() => c.beginnerMode = v)),
+          const SizedBox(width: 8),
           SegmentedButton<String>(
             segments: const [
-              ButtonSegment(value: 'app', icon: Icon(Icons.casino), label: Text('App dice')),
-              ButtonSegment(value: 'real', icon: Icon(Icons.back_hand), label: Text('Real dice')),
+              ButtonSegment(value: 'app', icon: Icon(Icons.casino), label: Text('APP DICE')),
+              ButtonSegment(value: 'real', icon: Icon(Icons.back_hand), label: Text('REAL DICE')),
             ],
             selected: {c.diceMode},
             onSelectionChanged: (v) => _update(() => c.diceMode = v.first),
           ),
+          const SizedBox(width: 8),
           PopupMenuButton<String>(
             tooltip: 'Rest',
             icon: const Icon(Icons.bedtime),
@@ -191,337 +203,594 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ),
           const SizedBox(width: 8),
         ],
-      ),
-      body: LayoutBuilder(builder: (context, box) {
-        if (box.maxWidth >= 1200) {
-          return Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+        body: LayoutBuilder(builder: (context, box) {
+          final wide = box.maxWidth >= 1250;
+          final tabs = Column(
             children: [
-              SizedBox(width: 340, child: ListView(padding: const EdgeInsets.all(12), children: _statsColumn())),
-              const VerticalDivider(width: 1),
-              Expanded(child: ListView(padding: const EdgeInsets.all(12), children: _playColumn())),
-              const VerticalDivider(width: 1),
-              const SizedBox(width: 320, child: RollLogPanel()),
+              TabBar(
+                isScrollable: true,
+                tabs: [
+                  const Tab(text: 'COMBAT'),
+                  if (sheet.isCaster) const Tab(text: 'SPELLS'),
+                  const Tab(text: 'FEATURES'),
+                  const Tab(text: 'GEAR'),
+                  const Tab(text: 'NOTES'),
+                ],
+              ),
+              Expanded(
+                child: TabBarView(children: [
+                  _scroll(_combatTab()),
+                  if (sheet.isCaster) _scroll(_spellsTab()),
+                  _scroll(_featuresTab()),
+                  _scroll(_gearTab()),
+                  _scroll(_notesTab()),
+                ]),
+              ),
             ],
           );
-        }
-        return ListView(
-          padding: const EdgeInsets.all(12),
-          children: [
-            ..._playColumn(),
-            const Divider(),
-            ..._statsColumn(),
-            const SizedBox(height: 400, child: RollLogPanel()),
-          ],
-        );
-      }),
+          if (wide) {
+            return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              SizedBox(width: 340, child: _scroll(_statsColumn())),
+              const VerticalDivider(width: 1),
+              Expanded(child: tabs),
+              const VerticalDivider(width: 1),
+              const SizedBox(width: 300, child: RollLogPanel()),
+            ]);
+          }
+          return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            SizedBox(width: 320, child: _scroll(_statsColumn())),
+            const VerticalDivider(width: 1),
+            Expanded(child: tabs),
+          ]);
+        }),
+      ),
     );
   }
 
-  // ---------- Left: stats ----------
+  Widget _scroll(List<Widget> children) =>
+      ListView(padding: const EdgeInsets.all(12), children: children);
+
+  Widget _hint(String t) => Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Text(t, style: const TextStyle(color: RK.grey, fontSize: 13)),
+      );
+
+  // ---------- Left column ----------
 
   List<Widget> _statsColumn() {
+    final sh = s;
+    final hp = sh.hpCurrent;
     final theme = Theme.of(context);
-    final hp = s.hpCurrent;
     return [
-      Card(
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(
-            children: [
-              Text('Hit points', style: theme.textTheme.titleMedium),
-              Text('$hp / ${s.maxHp}', style: theme.textTheme.displaySmall),
-              if (c.hpTemp > 0) Text('+${c.hpTemp} temporary'),
-              if (hp == 0)
-                Text(beginner
-                    ? 'You\'re down! On your turn, roll a death save: 10 or higher is a success. Three successes and you stabilise; three failures and you die.'
-                    : 'Down - roll death saves',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: theme.colorScheme.error)),
-              const SizedBox(height: 8),
-              Wrap(spacing: 8, runSpacing: 8, alignment: WrapAlignment.center, children: [
-                FilledButton.tonal(onPressed: () => _changeHp(true), child: const Text('Damage')),
-                FilledButton.tonal(onPressed: () => _changeHp(false), child: const Text('Heal')),
-                TextButton(onPressed: _setTempHp, child: const Text('Temp HP')),
-                if (hp == 0)
-                  OutlinedButton(
-                      onPressed: () => _roll('Death save', '1d20', adv: false),
-                      child: const Text('Death save')),
-              ]),
-            ],
-          ),
-        ),
+      GamePanel(
+        highlight: true,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Level ${c.level} ${sh.subrace?.name ?? sh.species?.name ?? ''} ${sh.charClass?.name ?? ''}',
+              style: theme.textTheme.titleMedium),
+          if (sh.subclass != null) Text(sh.subclass!.name, style: const TextStyle(color: RK.grey)),
+          const SizedBox(height: 10),
+          HealthBar(current: hp, max: sh.maxHp, temp: c.hpTemp),
+          const SizedBox(height: 8),
+          Wrap(spacing: 6, runSpacing: 6, children: [
+            FilledButton.tonal(onPressed: () => _changeHp(true), child: const Text('DAMAGE')),
+            FilledButton.tonal(onPressed: () => _changeHp(false), child: const Text('HEAL')),
+            TextButton(
+                onPressed: () async {
+                  final v = await _askNumber('Temporary hit points', initial: '${c.hpTemp}');
+                  if (v != null && v >= 0) _update(() => c.hpTemp = v);
+                },
+                child: const Text('TEMP')),
+          ]),
+          if (hp == 0) ...[
+            const SizedBox(height: 8),
+            Text(beginner ? 'You\'re down! Roll a death save each turn.' : 'Down',
+                style: const TextStyle(color: Color(0xFFFF8A8A), fontWeight: FontWeight.bold)),
+            Row(children: [
+              const Text('Saves '),
+              Pips(left: c.deathSuccesses, max: 3),
+              const SizedBox(width: 10),
+              const Text('Fails '),
+              Pips(left: c.deathFailures, max: 3),
+            ]),
+            OutlinedButton(onPressed: _deathSave, child: const Text('DEATH SAVE')),
+          ],
+        ]),
       ),
-      Card(
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Wrap(
-            spacing: 20,
-            runSpacing: 12,
-            children: [
-              _stat('AC', '${s.armorClass}'),
-              _stat('Speed', '${s.speed} ft'),
-              _stat('Proficiency', signed(s.profBonus)),
-              _stat('Passive Perception', '${s.passivePerception}'),
-              ActionChip(
-                avatar: const Icon(Icons.bolt, size: 18),
-                label: Text('Initiative ${signed(s.initiative)}'),
-                onPressed: () => showRollDialog(context,
-                    label: '${c.name}: Initiative',
-                    expr: DiceExpr.parse(_d20(s.initiative)),
-                    realDice: realDice,
-                    allowAdvantage: true,
-                    beginner: beginner,
-                    help: 'Initiative decides the turn order in combat. '
-                        '${s.initiativeAdvantage ? 'Remarkable Athlete gives you Advantage on this roll.' : ''}'),
+      Wrap(spacing: 6, runSpacing: 6, alignment: WrapAlignment.center, children: [
+        StatBadge(label: 'AC', value: '${sh.armorClass}', accent: true),
+        StatBadge(
+          label: 'Initiative',
+          value: signed(sh.initiative),
+          onTap: () => _roll('Initiative', _d20(sh.initiative),
+              help: 'Initiative sets the turn order in combat.'
+                  '${sh.initiativeAdvantage ? ' You have Advantage on this roll.' : ''}'),
+        ),
+        StatBadge(label: 'Speed', value: '${sh.speed}'),
+        StatBadge(label: 'Prof', value: signed(sh.profBonus)),
+        StatBadge(label: 'Passive Per', value: '${sh.passivePerception}'),
+      ]),
+      GamePanel(
+        title: 'Abilities',
+        child: Column(children: [
+          if (beginner) _hint('Click an ability for a check, or SAVE when the DM asks for a saving throw.'),
+          for (final a in abilityKeys)
+            InkWell(
+              onTap: () => _roll('${abilityNames[a]} check', _d20(sh.mod(a))),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Row(children: [
+                  SizedBox(
+                    width: 44,
+                    child: Text(a.toUpperCase(),
+                        style: const TextStyle(fontFamily: titleFont, fontWeight: FontWeight.w700)),
+                  ),
+                  SizedBox(width: 30, child: Text('${sh.score(a)}')),
+                  SizedBox(
+                      width: 40,
+                      child: Text(signed(sh.mod(a)),
+                          style: const TextStyle(color: RK.red, fontWeight: FontWeight.bold))),
+                  const Spacer(),
+                  TextButton(
+                    onPressed: () => _roll('${abilityNames[a]} save', _d20(sh.save(a))),
+                    child: Text('SAVE ${signed(sh.save(a))}${sh.saveProf(a) ? ' ★' : ''}'),
+                  ),
+                ]),
               ),
-            ],
-          ),
-        ),
-      ),
-      _sectionTitle('Abilities and saves'),
-      if (beginner)
-        _hint('Click an ability for an ability check, or "Save" when the DM asks for a saving throw.'),
-      for (final a in abilityKeys)
-        ListTile(
-          dense: true,
-          title: Text('${abilityNames[a]}  ${s.score(a)}'),
-          subtitle: Text('Check ${signed(s.mod(a))} · Save ${signed(s.save(a))}${s.saveProf(a) ? ' (proficient)' : ''}'),
-          onTap: () => _roll('${abilityNames[a]} check', _d20(s.mod(a))),
-          trailing: TextButton(
-            onPressed: () => _roll('${abilityNames[a]} save', _d20(s.save(a))),
-            child: const Text('Save'),
-          ),
-        ),
-      _sectionTitle('Skills'),
-      for (final id in skills.keys)
-        ListTile(
-          dense: true,
-          leading: Icon(s.skillProfs.contains(id) ? Icons.star : Icons.star_border, size: 18),
-          title: Text(skillName(id)),
-          subtitle: Text(abilityNames[skills[id]!.$2]!),
-          trailing: Text(signed(s.skill(id))),
-          onTap: () => _roll('${skillName(id)} check', _d20(s.skill(id))),
-        ),
-      _sectionTitle('Conditions'),
-      Wrap(
-        spacing: 6,
-        runSpacing: 6,
-        children: [
-          for (final cond in _conditions)
-            FilterChip(
-              label: Text(cond),
-              selected: c.conditions.contains(cond),
-              onSelected: (on) => _update(() {
-                if (on) {
-                  c.conditions.add(cond);
-                } else {
-                  c.conditions.remove(cond);
-                }
-              }),
             ),
-        ],
+        ]),
       ),
-      _sectionTitle('Notes'),
-      TextFormField(
-        initialValue: c.notes,
-        maxLines: 6,
-        decoration: const InputDecoration(border: OutlineInputBorder(), hintText: 'Backstory, loot, NPC names...'),
-        onChanged: (v) {
-          c.notes = v;
-          Storage.save(c);
-        },
+      GamePanel(
+        title: 'Skills',
+        child: Column(children: [
+          for (final id in skills.keys)
+            InkWell(
+              onTap: () => _roll('${skillName(id)} check', _d20(sh.skill(id))),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 3),
+                child: Row(children: [
+                  Icon(
+                      c.expertise.contains(id)
+                          ? Icons.star
+                          : sh.skillProfs.contains(id)
+                              ? Icons.star_half
+                              : Icons.star_border,
+                      size: 16,
+                      color: sh.skillProfs.contains(id) ? RK.red : RK.grey),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(skillName(id))),
+                  Text('${skills[id]!.$2.toUpperCase()}  ', style: const TextStyle(color: RK.grey, fontSize: 11)),
+                  SizedBox(width: 34, child: Text(signed(sh.skill(id)), textAlign: TextAlign.right)),
+                ]),
+              ),
+            ),
+        ]),
       ),
     ];
   }
 
-  Widget _stat(String label, String value) => Column(
-        children: [
-          Text(value, style: Theme.of(context).textTheme.titleLarge),
-          Text(label, style: Theme.of(context).textTheme.bodySmall),
-        ],
-      );
+  // ---------- Combat tab ----------
 
-  Widget _sectionTitle(String t) => Padding(
-        padding: const EdgeInsets.fromLTRB(4, 20, 4, 8),
-        child: Text(t, style: Theme.of(context).textTheme.titleMedium),
-      );
-
-  Widget _hint(String t) => Padding(
-        padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
-        child: Text(t,
-            style: Theme.of(context)
-                .textTheme
-                .bodySmall
-                ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
-      );
-
-  // ---------- Middle: play ----------
-
-  List<Widget> _playColumn() {
-    final theme = Theme.of(context);
+  List<Widget> _combatTab() {
+    final sh = s;
+    final conditions = sh.content.conditions;
     return [
-      // Turn guide
-      Card(
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(children: [
-                Text('Your turn', style: theme.textTheme.titleMedium),
-                const Spacer(),
-                TextButton.icon(
-                    onPressed: _newTurn, icon: const Icon(Icons.refresh), label: const Text('New turn')),
-              ]),
-              if (beginner)
-                _hint('Each turn you can move, take one Action and maybe one Bonus Action. '
-                    'You get one Reaction per round, used when something triggers it.'),
-              Wrap(spacing: 8, runSpacing: 8, children: [
-                _turnChip('Move ${s.speed} ft', moved, (v) => setState(() => moved = v)),
-                _turnChip('Action', actionUsed, (v) => setState(() => actionUsed = v)),
-                _turnChip('Bonus Action', bonusUsed, (v) => setState(() => bonusUsed = v)),
-                _turnChip('Reaction', reactionUsed, (v) => setState(() => reactionUsed = v)),
-              ]),
-            ],
-          ),
-        ),
+      GamePanel(
+        title: 'Your turn',
+        trailing: TextButton.icon(onPressed: _newTurn, icon: const Icon(Icons.refresh), label: const Text('NEW TURN')),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          if (beginner)
+            _hint('Each turn you can move, take one Action and maybe a Bonus Action. You get one Reaction per round.'),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            _turnChip('Move ${sh.speed} ft', moved, (v) => setState(() => moved = v)),
+            _turnChip('Action', actionUsed, (v) => setState(() => actionUsed = v)),
+            _turnChip('Bonus Action', bonusUsed, (v) => setState(() => bonusUsed = v)),
+            _turnChip('Reaction', reactionUsed, (v) => setState(() => reactionUsed = v)),
+          ]),
+        ]),
       ),
       if (c.conditions.isNotEmpty)
-        Card(
-          color: theme.colorScheme.errorContainer,
-          child: ListTile(
-            leading: const Icon(Icons.warning),
-            title: Text('Conditions: ${c.conditions.join(', ')}'),
-          ),
+        GamePanel(
+          highlight: true,
+          title: 'Conditions',
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            for (final name in c.conditions)
+              Text('$name: ${_conditionText(conditions, name)}', style: const TextStyle(fontSize: 13)),
+          ]),
         ),
-      _sectionTitle('Attacks (Action)'),
-      if (beginner)
-        _hint('Pick a weapon and follow the steps. Each attack card tells you exactly what to roll.'),
-      for (final atk in s.attacks)
-        AttackCard(
-          key: ValueKey('${c.id}-${atk.weapon.id}'),
-          attack: atk,
-          beginner: beginner,
-          realDice: realDice,
-          characterName: c.name,
-          critRange: s.critRange,
-          shield: c.shield,
-          onAttack: () => setState(() => actionUsed = true),
+      if (sh.resources.isNotEmpty || sh.classNumbers.isNotEmpty || sh.charClass?.id == 'barbarian')
+        GamePanel(
+          title: 'Class abilities',
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            if (sh.charClass?.id == 'barbarian')
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Raging'),
+                subtitle: Text(beginner
+                    ? 'Bonus Action to start. +${sh.rageDamage} damage on Strength melee attacks, resistance to '
+                        'bludgeoning, piercing and slashing damage.'
+                    : '+${sh.rageDamage} melee damage'),
+                value: c.raging,
+                onChanged: (v) {
+                  if (v && sh.resourceLeft('Rage') <= 0) {
+                    _snack('No Rages left. Take a long rest.');
+                    return;
+                  }
+                  _update(() {
+                    if (v) c.resourcesUsed['Rage'] = (c.resourcesUsed['Rage'] ?? 0) + 1;
+                    c.raging = v;
+                  });
+                  if (v) setState(() => bonusUsed = true);
+                },
+              ),
+            for (final e in sh.resources.entries) _resourceRow(e.key, e.value),
+            if (sh.classNumbers.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                for (final n in sh.classNumbers.entries)
+                  ActionChip(
+                    avatar: const Icon(Icons.casino, size: 16),
+                    label: Text('${n.key}: ${n.value}'),
+                    onPressed: RegExp(r'\d+d\d+').hasMatch(n.value) ? () => _roll(n.key, n.value, adv: false) : null,
+                  ),
+              ]),
+            ],
+            if (s.hasTrait('Resourceful'))
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Heroic Inspiration'),
+                subtitle: const Text('Spend it to reroll any die right after you roll it.'),
+                value: c.heroicInspiration,
+                onChanged: (v) => _update(() => c.heroicInspiration = v),
+              ),
+          ]),
         ),
-      _sectionTitle('Class features'),
-      _secondWindCard(),
-      if (s.actionSurgeMax > 0) _actionSurgeCard(),
-      if (s.species?.traits.any((t) => t.name == 'Resourceful') ?? false)
-        Card(
-          child: SwitchListTile(
-            title: const Text('Heroic Inspiration'),
-            subtitle: Text(beginner
-                ? 'Spend it to reroll any die right after you roll it. You get it back on a Long Rest.'
-                : 'Reroll one die'),
-            value: c.heroicInspiration,
-            onChanged: (v) => _update(() => c.heroicInspiration = v),
-          ),
-        ),
-      Card(
-        child: ExpansionTile(
-          title: const Text('What can I do on my turn?'),
-          subtitle: const Text('Standard actions everyone can take'),
-          children: [
-            for (final a in Content.instance.actions)
-              ListTile(dense: true, title: Text(a.name), subtitle: Text(a.text)),
-          ],
-        ),
+      GamePanel(
+        title: 'Attacks',
+        trailing: Text(sh.attacksPerAction > 1 ? '${sh.attacksPerAction} attacks per Action' : '',
+            style: const TextStyle(color: RK.red, fontWeight: FontWeight.bold)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (beginner)
+            _hint(sh.attacksPerAction > 1
+                ? 'When you take the Attack action you can attack ${sh.attacksPerAction} times. Run a card for each attack.'
+                : 'Pick a weapon and follow the steps. Each card tells you exactly what to roll.'),
+          if (sh.attacks.isEmpty) const Text('No weapons. Add some in Edit > Equipment.'),
+          for (final atk in sh.attacks)
+            AttackCard(
+              key: ValueKey('${c.id}-${atk.weapon.id}-${c.raging}'),
+              attack: atk,
+              beginner: beginner,
+              realDice: realDice,
+              characterName: c.name,
+              critRange: sh.critRange,
+              shield: c.shield,
+              onAttack: () => setState(() => actionUsed = true),
+            ),
+          if (sh.martialArtsDie != null)
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.sports_martial_arts, color: RK.red),
+                title: Text('Unarmed Strike  ${signed(sh.mod(sh.mod('dex') > sh.mod('str') ? 'dex' : 'str') + sh.profBonus)} to hit'),
+                subtitle: Text('${sh.martialArtsDie}${signed(sh.mod(sh.mod('dex') > sh.mod('str') ? 'dex' : 'str'))} bludgeoning · '
+                    'Martial Arts lets you make one as a Bonus Action after you attack.'),
+                trailing: OutlinedButton(
+                  onPressed: () => _roll(
+                      'Unarmed Strike',
+                      _d20(sh.mod(sh.mod('dex') > sh.mod('str') ? 'dex' : 'str') + sh.profBonus)),
+                  child: const Text('ROLL'),
+                ),
+              ),
+            ),
+        ]),
       ),
-      Card(
-        child: ExpansionTile(
-          title: const Text('All features and feats'),
-          children: [
-            for (final f in s.classFeatures)
-              ListTile(dense: true, title: Text(f.name), subtitle: Text(f.text)),
-            for (final t in s.species?.traits ?? <Trait>[])
-              ListTile(dense: true, title: Text(t.name), subtitle: Text(t.text)),
-            for (final f in s.feats)
-              ListTile(dense: true, title: Text('Feat: ${f.name}'), subtitle: Text(f.text)),
-            if (s.background?.feature != null)
-              ListTile(
-                  dense: true,
-                  title: Text(s.background!.feature!.name),
-                  subtitle: Text(s.background!.feature!.text)),
-          ],
+      if (sh.isCaster && sh.chosenCantrips.isNotEmpty)
+        GamePanel(
+          title: 'Cantrips',
+          child: Column(children: [
+            for (final sp in sh.chosenCantrips)
+              SpellCard(
+                key: ValueKey('cantrip-${sp.id}'),
+                sheet: sh,
+                spell: sp,
+                beginner: beginner,
+                realDice: realDice,
+                spendSlot: _spendSlot,
+                onCast: () => setState(() => actionUsed = true),
+              ),
+          ]),
         ),
+      GamePanel(
+        title: 'What can I do on my turn?',
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          for (final a in standardActions)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Text.rich(TextSpan(children: [
+                TextSpan(text: '${a.$1}. ', style: const TextStyle(fontWeight: FontWeight.bold)),
+                TextSpan(text: a.$2, style: const TextStyle(color: Color(0xFFCFCFD6))),
+              ])),
+            ),
+        ]),
+      ),
+      GamePanel(
+        title: 'Conditions',
+        child: Wrap(spacing: 6, runSpacing: 6, children: [
+          for (final cond in conditions)
+            Tooltip(
+              message: cond.text.replaceAll('**', ''),
+              child: FilterChip(
+                label: Text(cond.name),
+                selected: c.conditions.contains(cond.name),
+                onSelected: (on) => _update(() {
+                  if (on) {
+                    c.conditions.add(cond.name);
+                  } else {
+                    c.conditions.remove(cond.name);
+                  }
+                }),
+              ),
+            ),
+        ]),
       ),
     ];
+  }
+
+  String _conditionText(List<Trait> conditions, String name) {
+    for (final t in conditions) {
+      if (t.name == name) {
+        final txt = t.text.replaceAll('**', '').replaceAll('\n', ' ');
+        return txt.length > 220 ? '${txt.substring(0, 220)}...' : txt;
+      }
+    }
+    return '';
+  }
+
+  Widget _resourceRow(String name, Resource r) {
+    final left = s.resourceLeft(name);
+    final pool = name.contains('pool');
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(children: [
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(name, style: const TextStyle(fontWeight: FontWeight.bold)),
+            Text('Recovers on a ${r.rest} rest', style: const TextStyle(color: RK.grey, fontSize: 12)),
+          ]),
+        ),
+        Pips(left: left, max: r.max),
+        const SizedBox(width: 8),
+        IconButton(
+          tooltip: pool ? 'Spend from pool' : 'Use one',
+          icon: const Icon(Icons.remove_circle, color: RK.red),
+          onPressed: left <= 0
+              ? null
+              : () async {
+                  var amount = 1;
+                  if (pool) {
+                    final v = await _askNumber('Spend how much?');
+                    if (v == null || v <= 0) return;
+                    amount = v > left ? left : v;
+                  }
+                  _update(() => c.resourcesUsed[name] = (c.resourcesUsed[name] ?? 0) + amount);
+                  if (name == 'Second Wind') {
+                    final r = await _roll('Second Wind', '1d10+${c.level}', adv: false,
+                        help: 'Roll a d10 and add your Fighter level. You heal that much.');
+                    if (r != null) {
+                      _update(() {
+                        final hp = s.hpCurrent + r.total;
+                        c.hpCurrent = hp > s.maxHp ? s.maxHp : hp;
+                      });
+                    }
+                  }
+                  if (name == 'Action Surge') setState(() => actionUsed = false);
+                },
+        ),
+        IconButton(
+          tooltip: 'Get one back',
+          icon: const Icon(Icons.add_circle_outline),
+          onPressed: (c.resourcesUsed[name] ?? 0) <= 0
+              ? null
+              : () => _update(() => c.resourcesUsed[name] = (c.resourcesUsed[name] ?? 0) - 1),
+        ),
+      ]),
+    );
   }
 
   Widget _turnChip(String label, bool used, ValueChanged<bool> onChanged) => FilterChip(
-        label: Text(used ? '$label - used' : label),
+        label: Text(used ? '$label ✓' : label),
         selected: used,
         onSelected: onChanged,
       );
 
-  Widget _usesRow(int used, int max) => Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (var i = 0; i < max; i++)
-            Icon(i < max - used ? Icons.circle : Icons.circle_outlined, size: 14),
-        ],
-      );
+  // ---------- Spells tab ----------
 
-  Widget _secondWindCard() {
-    final left = s.secondWindMax - c.secondWindUsed;
-    final heal = '1d10${signed(c.level)}';
-    return Card(
-      child: ListTile(
-        title: Row(children: [
-          const Text('Second Wind  '),
-          _usesRow(c.secondWindUsed, s.secondWindMax),
+  List<Widget> _spellsTab() {
+    final sh = s;
+    final byLevel = <int, List<Spell>>{};
+    for (final sp in sh.chosenSpells) {
+      byLevel.putIfAbsent(sp.level, () => []).add(sp);
+    }
+    return [
+      GamePanel(
+        title: 'Spellcasting',
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            StatBadge(label: 'Save DC', value: '${sh.spellSaveDc}', accent: true),
+            StatBadge(label: 'Spell Atk', value: signed(sh.spellAttack)),
+            StatBadge(label: 'Ability', value: (sh.spellAbility ?? '').toUpperCase()),
+          ]),
+          const SizedBox(height: 10),
+          Text(sh.pactMagic ? 'Pact Magic slots (recover on a short rest)' : 'Spell slots',
+              style: const TextStyle(fontFamily: titleFont, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 6),
+          for (var i = 0; i < sh.spellSlots.length; i++)
+            if (sh.spellSlots[i] > 0)
+              Row(children: [
+                SizedBox(width: 70, child: Text('Level ${i + 1}')),
+                Pips(left: sh.slotsLeft(i + 1), max: sh.spellSlots[i]),
+                const Spacer(),
+                IconButton(
+                  icon: const Icon(Icons.remove_circle, color: RK.red),
+                  onPressed: sh.slotsLeft(i + 1) > 0 ? () => _update(() => c.slotsUsed[i]++) : null,
+                ),
+                IconButton(
+                  icon: const Icon(Icons.add_circle_outline),
+                  onPressed: c.slotsUsed[i] > 0 ? () => _update(() => c.slotsUsed[i]--) : null,
+                ),
+              ]),
+          if (beginner)
+            _hint('Casting a levelled spell uses a slot of that level or higher. Cantrips are free. '
+                'Slots come back on a long rest.'),
         ]),
-        subtitle: Text(beginner
-            ? 'Bonus Action: heal $heal hit points. Uses left: $left.'
-            : 'Bonus Action · heal $heal · $left left'),
-        trailing: FilledButton.tonal(
-          onPressed: left <= 0
-              ? null
-              : () async {
-                  final r = await _roll('Second Wind', heal,
-                      adv: false, help: 'Roll a d10 and add your Fighter level. You heal that much.');
-                  if (r == null) return;
-                  _update(() {
-                    c.secondWindUsed++;
-                    final hp = s.hpCurrent + r.total;
-                    c.hpCurrent = hp > s.maxHp ? s.maxHp : hp;
-                  });
-                  setState(() => bonusUsed = true);
-                },
-          child: const Text('Use'),
-        ),
       ),
-    );
+      if (sh.chosenCantrips.isNotEmpty)
+        GamePanel(
+          title: 'Cantrips',
+          child: Column(children: [
+            for (final sp in sh.chosenCantrips)
+              SpellCard(
+                key: ValueKey('sc-${sp.id}'),
+                sheet: sh,
+                spell: sp,
+                beginner: beginner,
+                realDice: realDice,
+                spendSlot: _spendSlot,
+                onCast: () => setState(() => actionUsed = true),
+              ),
+          ]),
+        ),
+      for (final l in (byLevel.keys.toList()..sort()))
+        GamePanel(
+          title: 'Level $l spells',
+          child: Column(children: [
+            for (final sp in byLevel[l]!)
+              SpellCard(
+                key: ValueKey('sp-${sp.id}'),
+                sheet: sh,
+                spell: sp,
+                beginner: beginner,
+                realDice: realDice,
+                spendSlot: _spendSlot,
+                onCast: () => setState(() => actionUsed = true),
+              ),
+          ]),
+        ),
+      if (sh.chosenSpells.isEmpty && sh.chosenCantrips.isEmpty)
+        const GamePanel(child: Text('No spells picked yet. Edit your hero and open the Spells step.')),
+    ];
   }
 
-  Widget _actionSurgeCard() {
-    final left = s.actionSurgeMax - c.actionSurgeUsed;
-    return Card(
-      child: ListTile(
-        title: Row(children: [
-          const Text('Action Surge  '),
-          _usesRow(c.actionSurgeUsed, s.actionSurgeMax),
+  // ---------- Features tab ----------
+
+  List<Widget> _featuresTab() {
+    final sh = s;
+    Widget block(String title, List<Trait> list, {bool level = false}) => GamePanel(
+          title: title,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            for (final t in list)
+              Theme(
+                data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+                child: ExpansionTile(
+                  tilePadding: EdgeInsets.zero,
+                  title: Text(level ? '${t.name}  (level ${t.level})' : t.name,
+                      style: const TextStyle(fontWeight: FontWeight.bold)),
+                  children: [Text(t.text.replaceAll('**', ''))],
+                ),
+              ),
+          ]),
+        );
+    return [
+      block('${sh.charClass?.name ?? 'Class'} features', sh.classFeatures, level: true),
+      block('${sh.species?.name ?? 'Species'} traits', sh.allSpeciesTraits),
+      if (sh.feats.isNotEmpty) block('Feats', [for (final f in sh.feats) Trait(f.name, f.text)]),
+      if (sh.fightingStyleName != null)
+        GamePanel(title: 'Fighting style', child: Text(sh.fightingStyleName!)),
+      if (sh.background?.feature != null) block('Background', [sh.background!.feature!]),
+    ];
+  }
+
+  // ---------- Gear tab ----------
+
+  List<Widget> _gearTab() {
+    final sh = s;
+    return [
+      GamePanel(
+        title: 'Equipped',
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Armor: ${sh.acNote} (AC ${sh.armorClass})'),
+          if (sh.armor.stealthDis) const Text('Disadvantage on Stealth checks in this armor.'),
+          Text('Weapons: ${sh.attacks.map((a) => a.weapon.name).join(', ')}'),
         ]),
-        subtitle: Text(beginner
-            ? 'Take one extra Action this turn, like a second attack. Uses left: $left.'
-            : 'Extra Action · $left left'),
-        trailing: FilledButton.tonal(
-          onPressed: left <= 0
-              ? null
-              : () {
-                  _update(() => c.actionSurgeUsed++);
-                  setState(() => actionUsed = false);
-                  _snack('Action Surge! You have another Action this turn.');
-                },
-          child: const Text('Use'),
+      ),
+      GamePanel(
+        title: 'Gold',
+        child: Row(children: [
+          Text('${c.gold} gp', style: Theme.of(context).textTheme.headlineSmall),
+          const Spacer(),
+          OutlinedButton(
+              onPressed: () async {
+                final v = await _askNumber('Add or spend gold (use - to spend)');
+                if (v != null) {
+                  final g = c.gold + v;
+                  _update(() => c.gold = g < 0 ? 0 : g);
+                }
+              },
+              child: const Text('CHANGE')),
+        ]),
+      ),
+      GamePanel(
+        title: 'Inventory',
+        child: TextFormField(
+          initialValue: c.inventory,
+          maxLines: 12,
+          decoration: const InputDecoration(hintText: 'Rope, torches, potions, loot...'),
+          onChanged: (v) {
+            c.inventory = v;
+            Storage.save(c);
+          },
         ),
       ),
-    );
+    ];
+  }
+
+  // ---------- Notes tab ----------
+
+  List<Widget> _notesTab() {
+    return [
+      GamePanel(
+        title: 'Notes',
+        child: TextFormField(
+          initialValue: c.notes,
+          maxLines: 18,
+          decoration: const InputDecoration(hintText: 'Backstory, NPC names, quests, secrets...'),
+          onChanged: (v) {
+            c.notes = v;
+            Storage.save(c);
+          },
+        ),
+      ),
+      GamePanel(
+        title: 'What the party can see',
+        child: Column(children: [
+          _hint('Used when the party link is on. The DM always sees everything.'),
+          for (final e in const {
+            'ac': 'Armor Class',
+            'hpStatus': 'Health status (Healthy / Bloodied / Down)',
+            'hpExact': 'Exact hit points',
+            'conditions': 'Conditions',
+            'spells': 'Spells known',
+            'slots': 'Spell slots left',
+            'inventory': 'Inventory',
+            'gold': 'Gold',
+            'notes': 'Notes and backstory',
+          }.entries)
+            SwitchListTile(
+              dense: true,
+              title: Text(e.value),
+              value: c.sharing[e.key] ?? false,
+              onChanged: (v) => _update(() => c.sharing[e.key] = v),
+            ),
+        ]),
+      ),
+    ];
   }
 }

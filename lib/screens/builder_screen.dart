@@ -5,11 +5,12 @@ import '../content.dart';
 import '../dice.dart';
 import '../rules.dart';
 import '../storage.dart';
+import '../theme.dart';
+import '../widgets/game.dart';
 
 const _standardArray = [15, 14, 13, 12, 10, 8];
 const _pointCost = {8: 0, 9: 1, 10: 2, 11: 3, 12: 4, 13: 5, 14: 7, 15: 9};
 const _pointBudget = 27;
-const _maxLevel = 3;
 
 /// Step-by-step character builder. Also used to edit and level up.
 class BuilderScreen extends StatefulWidget {
@@ -20,27 +21,27 @@ class BuilderScreen extends StatefulWidget {
   State<BuilderScreen> createState() => _BuilderScreenState();
 }
 
+class _Step {
+  final String title;
+  final IconData icon;
+  final Widget Function() build;
+  _Step(this.title, this.icon, this.build);
+}
+
 class _BuilderScreenState extends State<BuilderScreen> {
   late Character c;
   late int originalLevel;
   int step = 0;
   final nameCtrl = TextEditingController();
-  Content get content => Content.instance;
+  String spellSearch = '';
+
+  RuleSet get content => Content.of(c.rules);
+  Sheet get sheet => Sheet(c);
 
   @override
   void initState() {
     super.initState();
-    if (widget.existing != null) {
-      c = Character.fromJson(widget.existing!.toJson());
-    } else {
-      c = Character(
-        armorId: 'chain-mail',
-        shield: true,
-        weaponIds: ['longsword', 'javelin'],
-      );
-      _applyStandardArray();
-      _pickDefaultsForRules();
-    }
+    c = widget.existing != null ? Character.fromJson(widget.existing!.toJson()) : Character();
     originalLevel = c.level;
     nameCtrl.text = c.name;
   }
@@ -51,141 +52,223 @@ class _BuilderScreenState extends State<BuilderScreen> {
     super.dispose();
   }
 
-  Sheet get sheet => Sheet(c);
-
-  void _pickDefaultsForRules() {
-    final classes = content.classesFor(c.rules);
-    c.classId = classes.isEmpty ? null : classes.first.id;
-    final sp = content.speciesFor(c.rules);
-    c.speciesId = sp.isEmpty ? null : sp.first.id;
-    final cls = content.classById(c.classId);
-    c.subclassId = (cls == null || cls.subclasses.isEmpty) ? null : cls.subclasses.first.id;
-  }
+  List<_Step> get steps => [
+        _Step('Basics', Icons.edit, _basicsStep),
+        _Step('Species', Icons.face, _speciesStep),
+        _Step('Class', Icons.shield, _classStep),
+        _Step('Background', Icons.history_edu, _backgroundStep),
+        _Step('Abilities', Icons.fitness_center, _abilityStep),
+        if (sheet.charClass?.spellAbility != null) _Step('Spells', Icons.auto_awesome, _spellStep),
+        _Step('Equipment', Icons.backpack, _equipmentStep),
+        _Step('Review', Icons.check_circle, _reviewStep),
+      ];
 
   void _changeRules(String rules) {
     if (rules == c.rules) return;
     setState(() {
       c.rules = rules;
+      c.speciesId = null;
+      c.subraceId = null;
+      c.classId = null;
+      c.subclassId = null;
       c.backgroundId = null;
       c.backgroundBonus = {};
+      c.speciesAbilityPicks = [];
       c.fightingStyleId = null;
       c.originFeatId = null;
       c.masteries = [];
       c.speciesSkills = [];
       c.classSkills = [];
-      _pickDefaultsForRules();
+      c.expertise = [];
+      c.asi = {};
+      c.cantrips = [];
+      c.spells = [];
+      c.weaponIds = [];
+      c.armorId = 'none';
     });
   }
-
-  void _applyStandardArray() {
-    c.abilityMethod = 'standard';
-    c.baseScores = {
-      for (var i = 0; i < abilityKeys.length; i++) abilityKeys[i]: _standardArray[i],
-    };
-  }
-
-  // ---------- Save ----------
 
   Future<void> _save() async {
     c.name = nameCtrl.text.trim();
     final problems = Sheet(c).problems;
     if (problems.isNotEmpty) {
-      setState(() => step = 6);
+      setState(() => step = steps.length - 1);
       return;
     }
-    if (c.level != originalLevel) c.hpCurrent = null; // heal to new max
+    if (c.level != originalLevel) {
+      c.hpCurrent = null;
+      c.slotsUsed = List.filled(9, 0);
+      c.resourcesUsed = {};
+    }
     await Storage.save(c);
     if (mounted) Navigator.pop(context, c);
   }
 
-  // ---------- UI ----------
+  // ---------- Layout ----------
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(widget.existing == null ? 'New character' : 'Edit ${widget.existing!.name}'),
-      ),
-      body: Stepper(
-        currentStep: step,
-        onStepTapped: (i) => setState(() => step = i),
-        onStepContinue: step < 6 ? () => setState(() => step++) : _save,
-        onStepCancel: step > 0 ? () => setState(() => step--) : null,
-        controlsBuilder: (context, details) => Padding(
-          padding: const EdgeInsets.only(top: 16),
-          child: Row(
-            children: [
-              FilledButton(
-                onPressed: details.onStepContinue,
-                child: Text(step < 6 ? 'Next' : 'Save character'),
-              ),
-              const SizedBox(width: 8),
-              if (step > 0)
-                TextButton(onPressed: details.onStepCancel, child: const Text('Back')),
-            ],
+    final st = steps;
+    if (step >= st.length) step = st.length - 1;
+    final last = step == st.length - 1;
+    return GameScaffold(
+      title: widget.existing == null ? 'Forge a hero' : 'Edit ${widget.existing!.name}',
+      body: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            width: 220,
+            decoration: const BoxDecoration(
+              color: Color(0xCC0A0A0C),
+              border: Border(right: BorderSide(color: RK.line)),
+            ),
+            child: ListView(
+              padding: const EdgeInsets.symmetric(vertical: 16),
+              children: [
+                for (var i = 0; i < st.length; i++)
+                  _railItem(i, st[i]),
+              ],
+            ),
           ),
-        ),
-        steps: [
-          Step(title: const Text('Basics'), content: _basicsStep(), isActive: step >= 0),
-          Step(title: const Text('Species'), content: _speciesStep(), isActive: step >= 1),
-          Step(title: const Text('Class'), content: _classStep(), isActive: step >= 2),
-          Step(title: const Text('Background'), content: _backgroundStep(), isActive: step >= 3),
-          Step(title: const Text('Ability scores'), content: _abilityStep(), isActive: step >= 4),
-          Step(title: const Text('Equipment'), content: _equipmentStep(), isActive: step >= 5),
-          Step(title: const Text('Review'), content: _reviewStep(), isActive: step >= 6),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(24),
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 900),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [st[step].build()],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: const BoxDecoration(
+                    color: Color(0xEE0A0A0C),
+                    border: Border(top: BorderSide(color: RK.red, width: 1.5)),
+                  ),
+                  child: Row(
+                    children: [
+                      if (step > 0)
+                        OutlinedButton.icon(
+                          icon: const Icon(Icons.arrow_back),
+                          label: const Text('BACK'),
+                          onPressed: () => setState(() => step--),
+                        ),
+                      const Spacer(),
+                      FilledButton.icon(
+                        icon: Icon(last ? Icons.save : Icons.arrow_forward),
+                        label: Text(last ? 'SAVE HERO' : 'NEXT'),
+                        onPressed: last ? _save : () => setState(() => step++),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
         ],
       ),
     );
   }
 
+  Widget _railItem(int i, _Step s) {
+    final selected = i == step;
+    return InkWell(
+      onTap: () => setState(() => step = i),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        decoration: BoxDecoration(
+          color: selected ? RK.redDark : null,
+          border: Border(left: BorderSide(color: selected ? RK.red : Colors.transparent, width: 4)),
+        ),
+        child: Row(children: [
+          Icon(s.icon, color: selected ? RK.white : RK.grey, size: 20),
+          const SizedBox(width: 12),
+          Text(s.title.toUpperCase(),
+              style: TextStyle(
+                  fontFamily: titleFont,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 1,
+                  color: selected ? RK.white : RK.grey)),
+        ]),
+      ),
+    );
+  }
+
+  // ---------- Helpers ----------
+
   Widget _help(String text) => Padding(
         padding: const EdgeInsets.only(bottom: 12),
-        child: Text(text, style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-            color: Theme.of(context).colorScheme.onSurfaceVariant)),
+        child: Text(text, style: const TextStyle(color: RK.grey)),
       );
 
-  Widget _heading(String text) => Padding(
-        padding: const EdgeInsets.only(top: 16, bottom: 8),
-        child: Text(text, style: Theme.of(context).textTheme.titleMedium),
-      );
-
-  Widget _traitList(List<Trait> traits) => Column(
+  Widget _traitList(List<Trait> traits, {bool showLevel = false}) => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           for (final t in traits)
             Padding(
-              padding: const EdgeInsets.only(bottom: 6),
+              padding: const EdgeInsets.only(bottom: 8),
               child: Text.rich(TextSpan(children: [
-                TextSpan(text: '${t.name}. ', style: const TextStyle(fontWeight: FontWeight.bold)),
-                TextSpan(text: t.text),
+                TextSpan(
+                    text: showLevel ? 'Level ${t.level} - ${t.name}. ' : '${t.name}. ',
+                    style: const TextStyle(fontWeight: FontWeight.bold, color: RK.white)),
+                TextSpan(text: t.text, style: const TextStyle(color: Color(0xFFCFCFD6))),
               ])),
             ),
         ],
       );
 
-  /// A list of choices where one can be picked.
-  Widget _choiceList<T>({
+  /// Grid of selectable tiles where one can be picked.
+  Widget _tiles<T>({
     required List<T> items,
     required String? selectedId,
     required String Function(T) id,
     required String Function(T) title,
     String Function(T)? subtitle,
     required void Function(T) onPick,
+    double width = 260,
   }) {
-    return Column(
+    return Wrap(
+      spacing: 10,
+      runSpacing: 10,
       children: [
         for (final item in items)
-          Card(
-            color: id(item) == selectedId
-                ? Theme.of(context).colorScheme.primaryContainer
-                : null,
-            child: ListTile(
-              leading: Icon(id(item) == selectedId
-                  ? Icons.radio_button_checked
-                  : Icons.radio_button_unchecked),
-              title: Text(title(item)),
-              subtitle: subtitle == null ? null : Text(subtitle(item)),
-              onTap: () => setState(() => onPick(item)),
+          InkWell(
+            onTap: () => setState(() => onPick(item)),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 120),
+              width: width,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: id(item) == selectedId ? RK.redDark : RK.panel,
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: id(item) == selectedId ? RK.red : RK.line, width: 1.5),
+                boxShadow: [
+                  if (id(item) == selectedId) const BoxShadow(color: RK.redGlow, blurRadius: 12),
+                ],
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title(item),
+                      style: const TextStyle(fontFamily: titleFont, fontWeight: FontWeight.w700, fontSize: 15)),
+                  if (subtitle != null) ...[
+                    const SizedBox(height: 4),
+                    Text(subtitle(item),
+                        maxLines: 4,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: RK.grey, fontSize: 12)),
+                  ],
+                ],
+              ),
             ),
           ),
       ],
@@ -204,7 +287,8 @@ class _BuilderScreenState extends State<BuilderScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('${picked.length} of $limit picked'),
+        Text('${picked.length} of $limit picked',
+            style: TextStyle(color: picked.length == limit ? RK.white : RK.red)),
         const SizedBox(height: 8),
         Wrap(
           spacing: 8,
@@ -227,207 +311,299 @@ class _BuilderScreenState extends State<BuilderScreen> {
     );
   }
 
-  // ---------- Step 1: Basics ----------
+  String _short(String text, [int max = 160]) {
+    final t = text.replaceAll('\n', ' ').replaceAll('**', '');
+    return t.length <= max ? t : '${t.substring(0, max)}...';
+  }
+
+  // ---------- Basics ----------
 
   Widget _basicsStep() {
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        TextField(
-          controller: nameCtrl,
-          decoration: const InputDecoration(labelText: 'Character name', border: OutlineInputBorder()),
-          onChanged: (v) => c.name = v,
+        GamePanel(
+          title: 'Name your hero',
+          child: TextField(
+            controller: nameCtrl,
+            style: const TextStyle(fontFamily: titleFont, fontSize: 22),
+            decoration: const InputDecoration(hintText: 'Character name'),
+            onChanged: (v) => c.name = v,
+          ),
         ),
-        _heading('Which rules?'),
-        _help('2014 is the original 5th edition. 2024 is the revised edition. '
-            'Use whichever your DM is running.'),
-        SegmentedButton<String>(
-          segments: const [
-            ButtonSegment(value: '2014', label: Text('2014 rules')),
-            ButtonSegment(value: '2024', label: Text('2024 rules')),
-          ],
-          selected: {c.rules},
-          onSelectionChanged: (s) => _changeRules(s.first),
+        GamePanel(
+          title: 'Which rules?',
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            _help('2014 is the original 5th edition. 2024 is the revised edition. Use whichever your DM runs. '
+                'Changing this clears your other choices.'),
+            SegmentedButton<String>(
+              segments: const [
+                ButtonSegment(value: '2014', label: Text('2014 RULES')),
+                ButtonSegment(value: '2024', label: Text('2024 RULES')),
+              ],
+              selected: {c.rules},
+              onSelectionChanged: (s) => _changeRules(s.first),
+            ),
+          ]),
         ),
-        _heading('Level'),
-        _help('Start at level 1 unless your DM says otherwise. This version goes up to level $_maxLevel.'),
-        DropdownButton<int>(
-          value: c.level,
-          items: [
-            for (var l = 1; l <= _maxLevel; l++) DropdownMenuItem(value: l, child: Text('Level $l')),
-          ],
-          onChanged: (v) => setState(() => c.level = v ?? 1),
+        GamePanel(
+          title: 'Level',
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            _help('Start at level 1 unless your DM says otherwise. To level up later, edit the hero and raise this.'),
+            Row(children: [
+              IconButton(
+                  onPressed: c.level > 1 ? () => setState(() => c.level--) : null,
+                  icon: const Icon(Icons.remove_circle_outline)),
+              Text('LEVEL ${c.level}', style: Theme.of(context).textTheme.headlineSmall),
+              IconButton(
+                  onPressed: c.level < 20 ? () => setState(() => c.level++) : null,
+                  icon: const Icon(Icons.add_circle_outline)),
+            ]),
+          ]),
         ),
       ],
     );
   }
 
-  // ---------- Step 2: Species ----------
+  // ---------- Species ----------
 
   Widget _speciesStep() {
-    final list = content.speciesFor(c.rules);
     final sp = sheet.species;
+    final label = c.rules == '2024' ? 'species' : 'race';
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _help('Your species is what your character is. Each one gives you some traits.'),
-        _choiceList<Species>(
-          items: list,
-          selectedId: c.speciesId,
-          id: (s) => s.id,
-          title: (s) => s.name,
-          subtitle: (s) => 'Speed ${s.speed} ft · ${s.size}',
-          onPick: (s) {
-            c.speciesId = s.id;
-            c.speciesSkills = [];
-            c.originFeatId = null;
-          },
-        ),
-        if (sp != null) ...[
-          _heading('${sp.name} traits'),
-          _traitList(sp.traits),
-          if (sp.skillChoices > 0) ...[
-            _heading('Skillful: pick ${sp.skillChoices} skill'),
-            _multiPick(
-              options: skills.keys.toList(),
-              picked: c.speciesSkills,
-              limit: sp.skillChoices,
-              label: skillName,
-            ),
-          ],
-          if (sp.originFeat) ...[
-            _heading('Versatile: pick an Origin feat'),
-            _choiceList<Feat>(
-              items: content.originFeats(c.rules),
-              selectedId: c.originFeatId,
-              id: (f) => f.id,
-              title: (f) => f.name,
-              subtitle: (f) => f.text,
-              onPick: (f) => c.originFeatId = f.id,
-            ),
-          ],
-        ],
-      ],
-    );
-  }
-
-  // ---------- Step 3: Class ----------
-
-  Widget _classStep() {
-    final classes = content.classesFor(c.rules);
-    final cls = sheet.charClass;
-    final bgSkills = sheet.background?.skills.toSet() ?? <String>{};
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _help('Your class is how your character fights and what they are good at. '
-            'The free rules in this version include the Fighter.'),
-        _choiceList<CharClass>(
-          items: classes,
-          selectedId: c.classId,
-          id: (k) => k.id,
-          title: (k) => k.name,
-          subtitle: (k) => 'Hit die d${k.hitDie} · ${k.armorProf} · ${k.weaponProf}',
-          onPick: (k) {
-            c.classId = k.id;
-            c.subclassId = k.subclasses.isEmpty ? null : k.subclasses.first.id;
-          },
-        ),
-        if (cls != null) ...[
-          _heading('Class skills: pick ${cls.skillCount}'),
-          _help('You add your proficiency bonus when you roll these skills.'),
-          _multiPick(
-            options: cls.skillOptions,
-            picked: c.classSkills,
-            limit: cls.skillCount,
-            label: skillName,
-            locked: bgSkills,
-            lockedNote: '(from background)',
-          ),
-          _heading('Fighting Style'),
-          _help('A permanent bonus to how you fight. Pick one that matches your weapons.'),
-          _choiceList<Feat>(
-            items: [
-              for (final id in cls.fightingStyles)
-                if (content.featById(id) != null) content.featById(id)!,
-            ],
-            selectedId: c.fightingStyleId,
-            id: (f) => f.id,
-            title: (f) => f.name,
-            subtitle: (f) => f.text,
-            onPick: (f) => c.fightingStyleId = f.id,
-          ),
-          if (cls.masteryCount > 0) ...[
-            _heading('Weapon Mastery: pick ${cls.masteryCount} weapons'),
-            _help('With these weapons you also get their mastery effect when you attack.'),
-            _multiPick(
-              options: content.weapons.map((w) => w.id).toList(),
-              picked: c.masteries,
-              limit: cls.masteryCount,
-              label: (id) {
-                final w = content.weaponById(id)!;
-                return '${w.name} (${w.mastery})';
-              },
-            ),
-          ],
-          if (c.level >= cls.subclassLevel && cls.subclasses.isNotEmpty) ...[
-            _heading('Subclass'),
-            _choiceList<Subclass>(
-              items: cls.subclasses,
-              selectedId: c.subclassId,
+        GamePanel(
+          title: 'Choose your $label',
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            _help('Your $label is what your hero is. Each one gives you traits like darkvision or resistances.'),
+            _tiles<Species>(
+              items: content.species,
+              selectedId: c.speciesId,
               id: (s) => s.id,
               title: (s) => s.name,
-              subtitle: (s) => s.features.map((f) => f.name).join(', '),
-              onPick: (s) => c.subclassId = s.id,
+              subtitle: (s) {
+                final b = s.abilityBonus.entries.map((e) => '${e.key.toUpperCase()} +${e.value}').join(', ');
+                return 'Speed ${s.speed} ft · ${s.size}${b.isEmpty ? '' : ' · $b'}';
+              },
+              width: 200,
+              onPick: (s) {
+                c.speciesId = s.id;
+                c.subraceId = s.subraces.length == 1 ? s.subraces.first.id : null;
+                c.speciesSkills = [];
+                c.speciesAbilityPicks = [];
+                c.originFeatId = null;
+              },
             ),
-          ],
-          _heading('${cls.name} features up to level ${c.level}'),
-          _traitList(sheet.classFeatures),
+          ]),
+        ),
+        if (sp != null) ...[
+          if (sp.subraces.isNotEmpty)
+            GamePanel(
+              title: c.rules == '2024' ? 'Lineage / legacy' : 'Subrace',
+              child: _tiles<Subrace>(
+                items: sp.subraces,
+                selectedId: c.subraceId,
+                id: (s) => s.id,
+                title: (s) => s.name.replaceAll(RegExp(r'^[^:]+: '), ''),
+                subtitle: (s) => s.traits.map((t) => t.name).join(', '),
+                width: 220,
+                onPick: (s) => c.subraceId = s.id,
+              ),
+            ),
+          if (sp.abilityChoiceCount > 0)
+            GamePanel(
+              title: 'Pick ${sp.abilityChoiceCount} abilities to raise by 1',
+              child: _multiPick(
+                options: sp.abilityChoiceFrom,
+                picked: c.speciesAbilityPicks,
+                limit: sp.abilityChoiceCount,
+                label: (a) => abilityNames[a] ?? a,
+              ),
+            ),
+          if (sp.skillChoices > 0)
+            GamePanel(
+              title: 'Pick ${sp.skillChoices} skill${sp.skillChoices > 1 ? 's' : ''}',
+              child: _multiPick(
+                options: skills.keys.toList(),
+                picked: c.speciesSkills,
+                limit: sp.skillChoices,
+                label: skillName,
+              ),
+            ),
+          if (sp.originFeat)
+            GamePanel(
+              title: 'Versatile: pick an Origin feat',
+              child: _tiles<Feat>(
+                items: content.featsOf('origin'),
+                selectedId: c.originFeatId,
+                id: (f) => f.id,
+                title: (f) => f.name,
+                subtitle: (f) => _short(f.text),
+                onPick: (f) => c.originFeatId = f.id,
+              ),
+            ),
+          GamePanel(
+            title: '${sp.name} traits',
+            child: _traitList([...sp.traits, ...?sheet.subrace?.traits]),
+          ),
         ],
       ],
     );
   }
 
-  // ---------- Step 4: Background ----------
+  // ---------- Class ----------
+
+  Widget _classStep() {
+    final cls = sheet.charClass;
+    final s = sheet;
+    final bgSkills = s.background?.skills.toSet() ?? <String>{};
+    final expertiseNeeded = cls == null ? 0 : cls.expertiseLevels.where((l) => l <= c.level).length * 2;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        GamePanel(
+          title: 'Choose your class',
+          child: _tiles<CharClass>(
+            items: content.classes,
+            selectedId: c.classId,
+            id: (k) => k.id,
+            title: (k) => k.name,
+            subtitle: (k) => 'Hit die d${k.hitDie} · Saves ${k.saves.map((e) => e.toUpperCase()).join('/')}'
+                '${k.spellAbility != null ? ' · Spells (${k.spellAbility!.toUpperCase()})' : ''}',
+            width: 200,
+            onPick: (k) {
+              c.classId = k.id;
+              c.subclassId = k.subclasses.isEmpty ? null : k.subclasses.first.id;
+              c.classSkills = [];
+              c.fightingStyleId = null;
+              c.expertise = [];
+              c.cantrips = [];
+              c.spells = [];
+              c.masteries = [];
+            },
+          ),
+        ),
+        if (cls != null) ...[
+          if (s.hasSubclass && cls.subclasses.isNotEmpty)
+            GamePanel(
+              title: 'Subclass',
+              child: _tiles<Subclass>(
+                items: cls.subclasses,
+                selectedId: s.subclass?.id,
+                id: (x) => x.id,
+                title: (x) => x.name,
+                subtitle: (x) => _short(x.text),
+                width: 400,
+                onPick: (x) => c.subclassId = x.id,
+              ),
+            ),
+          GamePanel(
+            title: 'Class skills: pick ${cls.skillCount}',
+            child: _multiPick(
+              options: cls.skillOptions,
+              picked: c.classSkills,
+              limit: cls.skillCount,
+              label: skillName,
+              locked: bgSkills,
+              lockedNote: '(background)',
+            ),
+          ),
+          if (cls.fightingStyleLevel != null && c.level >= cls.fightingStyleLevel!)
+            GamePanel(
+              title: 'Fighting style',
+              child: _tiles<StyleOption>(
+                items: cls.fightingStyles,
+                selectedId: c.fightingStyleId,
+                id: (f) => f.id,
+                title: (f) => f.name,
+                subtitle: (f) => _short(f.text),
+                onPick: (f) => c.fightingStyleId = f.id,
+              ),
+            ),
+          if (expertiseNeeded > 0)
+            GamePanel(
+              title: 'Expertise: pick $expertiseNeeded',
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                _help('Double your proficiency bonus on these skills. Pick from skills you are proficient in.'),
+                _multiPick(
+                  options: s.skillProfs.toList()..sort(),
+                  picked: c.expertise,
+                  limit: expertiseNeeded,
+                  label: skillName,
+                ),
+              ]),
+            ),
+          if (s.masteryCount > 0)
+            GamePanel(
+              title: 'Weapon mastery: pick ${s.masteryCount}',
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                _help('You get the mastery effect of these weapons when you attack with them.'),
+                _multiPick(
+                  options: content.weapons.where((w) => w.mastery != null).map((w) => w.id).toList(),
+                  picked: c.masteries,
+                  limit: s.masteryCount,
+                  label: (id) {
+                    final w = content.weaponById(id)!;
+                    return '${w.name} (${w.mastery})';
+                  },
+                ),
+              ]),
+            ),
+          GamePanel(
+            title: '${cls.name} features to level ${c.level}',
+            child: _traitList(s.classFeatures, showLevel: true),
+          ),
+        ],
+      ],
+    );
+  }
+
+  // ---------- Background ----------
 
   Widget _backgroundStep() {
-    final list = content.backgroundsFor(c.rules);
     final bg = sheet.background;
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _help('Your background is what your character did before adventuring.'),
-        _choiceList<Background>(
-          items: list,
-          selectedId: c.backgroundId,
-          id: (b) => b.id,
-          title: (b) => b.name,
-          subtitle: (b) => 'Skills: ${b.skills.map(skillName).join(', ')}',
-          onPick: (b) {
-            c.backgroundId = b.id;
-            c.backgroundBonus = {};
-            c.classSkills.removeWhere((s) => b.skills.contains(s));
-          },
+        GamePanel(
+          title: 'Choose your background',
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            _help('What your hero did before adventuring. The free rules include '
+                '${content.backgrounds.map((b) => b.name).join(', ')}.'),
+            _tiles<Background>(
+              items: content.backgrounds,
+              selectedId: c.backgroundId,
+              id: (b) => b.id,
+              title: (b) => b.name,
+              subtitle: (b) => 'Skills: ${b.skills.map(skillName).join(', ')}',
+              onPick: (b) {
+                c.backgroundId = b.id;
+                c.backgroundBonus = {};
+                c.classSkills.removeWhere((s) => b.skills.contains(s));
+              },
+            ),
+          ]),
         ),
-        if (bg != null) ...[
-          _heading('${bg.name} gives you'),
-          Text('Skills: ${bg.skills.map(skillName).join(', ')}'),
-          if (bg.tools.isNotEmpty) Text('Tools: ${bg.tools.join(', ')}'),
-          if (bg.languages.isNotEmpty) Text('Languages: ${bg.languages}'),
-          if (bg.feat != null && content.featById(bg.feat) != null)
-            Text('Feat: ${content.featById(bg.feat)!.name}. ${content.featById(bg.feat)!.text}'),
-          if (bg.feature != null) ...[
-            const SizedBox(height: 6),
-            _traitList([bg.feature!]),
-          ],
-          if (bg.abilityOptions.isNotEmpty) _backgroundBonusPicker(bg),
-        ],
+        if (bg != null)
+          GamePanel(
+            title: '${bg.name} gives you',
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Skills: ${bg.skills.map(skillName).join(', ')}'),
+              if (bg.tools.isNotEmpty) Text('Tools: ${bg.tools.join(', ')}'),
+              if (bg.languages.isNotEmpty) Text('Languages: ${bg.languages}'),
+              if (bg.feat != null && content.featById(bg.feat) != null)
+                Text('Feat: ${content.featById(bg.feat)!.name}${bg.featNote != null ? ' (${bg.featNote})' : ''}'),
+              if (bg.feature != null) ...[const SizedBox(height: 8), _traitList([bg.feature!])],
+              if (bg.abilityOptions.isNotEmpty) _backgroundBonusPicker(bg),
+            ]),
+          ),
       ],
     );
   }
 
   Widget _backgroundBonusPicker(Background bg) {
-    final twoOne = c.backgroundBonus.values.contains(2);
+    final twoOne = c.backgroundBonus.isEmpty || c.backgroundBonus.values.contains(2);
     String? plusTwo;
     String? plusOne;
     c.backgroundBonus.forEach((k, v) {
@@ -438,122 +614,130 @@ class _BuilderScreenState extends State<BuilderScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _heading('Ability bonuses'),
-        _help('In the 2024 rules your background raises your ability scores. '
-            'Pick +2 to one and +1 to another, or +1 to all three.'),
+        const SizedBox(height: 12),
+        _help('Your background raises your ability scores: +2 to one and +1 to another, or +1 to all three.'),
         SegmentedButton<bool>(
           segments: const [
-            ButtonSegment(value: true, label: Text('+2 and +1')),
-            ButtonSegment(value: false, label: Text('+1 to all three')),
+            ButtonSegment(value: true, label: Text('+2 AND +1')),
+            ButtonSegment(value: false, label: Text('+1 TO ALL THREE')),
           ],
-          selected: {twoOne || c.backgroundBonus.isEmpty},
+          selected: {twoOne},
           onSelectionChanged: (s) => setState(() {
-            c.backgroundBonus = s.first
-                ? {opts[0]: 2, opts[1]: 1}
-                : {for (final a in opts) a: 1};
+            c.backgroundBonus = s.first ? {opts[0]: 2, opts[1]: 1} : {for (final a in opts) a: 1};
           }),
         ),
         const SizedBox(height: 12),
-        if (twoOne || c.backgroundBonus.isEmpty)
-          Wrap(
-            spacing: 24,
-            children: [
-              DropdownButton<String>(
-                hint: const Text('+2 to...'),
-                value: plusTwo,
-                items: [
-                  for (final a in opts)
-                    DropdownMenuItem(value: a, child: Text('+2 ${abilityNames[a]}')),
-                ],
-                onChanged: (v) => setState(() {
-                  if (v == null) return;
-                  final one = plusOne == v ? opts.firstWhere((a) => a != v) : plusOne;
-                  c.backgroundBonus = {v: 2, if (one != null) one: 1};
-                }),
-              ),
-              DropdownButton<String>(
-                hint: const Text('+1 to...'),
-                value: plusOne,
-                items: [
-                  for (final a in opts)
-                    if (a != plusTwo)
-                      DropdownMenuItem(value: a, child: Text('+1 ${abilityNames[a]}')),
-                ],
-                onChanged: (v) => setState(() {
-                  if (v == null) return;
-                  c.backgroundBonus = {if (plusTwo != null) plusTwo!: 2, v: 1};
-                }),
-              ),
-            ],
-          )
+        if (twoOne)
+          Wrap(spacing: 24, children: [
+            DropdownButton<String>(
+              hint: const Text('+2 to...'),
+              value: plusTwo,
+              items: [for (final a in opts) DropdownMenuItem(value: a, child: Text('+2 ${abilityNames[a]}'))],
+              onChanged: (v) => setState(() {
+                if (v == null) return;
+                final one = plusOne == v ? opts.firstWhere((a) => a != v) : plusOne;
+                c.backgroundBonus = {v: 2, if (one != null) one: 1};
+              }),
+            ),
+            DropdownButton<String>(
+              hint: const Text('+1 to...'),
+              value: plusOne,
+              items: [
+                for (final a in opts)
+                  if (a != plusTwo) DropdownMenuItem(value: a, child: Text('+1 ${abilityNames[a]}')),
+              ],
+              onChanged: (v) => setState(() {
+                if (v == null) return;
+                c.backgroundBonus = {if (plusTwo != null) plusTwo!: 2, v: 1};
+              }),
+            ),
+          ])
         else
           Text(opts.map((a) => '+1 ${abilityNames[a]}').join(', ')),
       ],
     );
   }
 
-  // ---------- Step 5: Ability scores ----------
+  // ---------- Abilities ----------
 
   int get _pointsSpent =>
       abilityKeys.fold(0, (sum, a) => sum + (_pointCost[c.baseScores[a] ?? 8] ?? 0));
 
+  void _applyStandardArray() {
+    c.abilityMethod = 'standard';
+    c.baseScores = {for (var i = 0; i < abilityKeys.length; i++) abilityKeys[i]: _standardArray[i]};
+  }
+
   Widget _abilityStep() {
     final s = sheet;
+    final theme = Theme.of(context);
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _help('Your six ability scores. Fighters usually want high Strength (or Dexterity for '
-            'bows and finesse weapons) and good Constitution for hit points.'),
-        SegmentedButton<String>(
-          segments: const [
-            ButtonSegment(value: 'standard', label: Text('Standard array')),
-            ButtonSegment(value: 'pointbuy', label: Text('Point buy')),
-            ButtonSegment(value: 'manual', label: Text('Roll / type in')),
-          ],
-          selected: {c.abilityMethod},
-          onSelectionChanged: (sel) => setState(() {
-            final m = sel.first;
-            if (m == 'standard') _applyStandardArray();
-            if (m == 'pointbuy') {
-              c.abilityMethod = 'pointbuy';
-              c.baseScores = {for (final a in abilityKeys) a: 8};
-            }
-            if (m == 'manual') c.abilityMethod = 'manual';
-          }),
-        ),
-        const SizedBox(height: 8),
-        if (c.abilityMethod == 'standard')
-          _help('Assign 15, 14, 13, 12, 10 and 8. Picking a number swaps it with the ability that had it.'),
-        if (c.abilityMethod == 'pointbuy')
-          _help('Spend $_pointBudget points. Scores go from 8 to 15. '
-              'Points left: ${_pointBudget - _pointsSpent}'),
-        if (c.abilityMethod == 'manual')
-          _help('Type your scores, or click the dice to roll 4d6 and drop the lowest die.'),
-        const SizedBox(height: 8),
-        for (final a in abilityKeys)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Row(
+        GamePanel(
+          title: 'Ability scores',
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            SegmentedButton<String>(
+              segments: const [
+                ButtonSegment(value: 'standard', label: Text('STANDARD ARRAY')),
+                ButtonSegment(value: 'pointbuy', label: Text('POINT BUY')),
+                ButtonSegment(value: 'manual', label: Text('ROLL / TYPE')),
+              ],
+              selected: {c.abilityMethod},
+              onSelectionChanged: (sel) => setState(() {
+                final m = sel.first;
+                if (m == 'standard') _applyStandardArray();
+                if (m == 'pointbuy') {
+                  c.abilityMethod = 'pointbuy';
+                  c.baseScores = {for (final a in abilityKeys) a: 8};
+                }
+                if (m == 'manual') c.abilityMethod = 'manual';
+              }),
+            ),
+            const SizedBox(height: 10),
+            if (c.abilityMethod == 'standard')
+              _help('Assign 15, 14, 13, 12, 10 and 8. Picking a number swaps it with the ability that had it.'),
+            if (c.abilityMethod == 'pointbuy')
+              _help('Spend $_pointBudget points; scores go from 8 to 15. Points left: ${_pointBudget - _pointsSpent}'),
+            if (c.abilityMethod == 'manual')
+              _help('Type your scores, or click the die to roll 4d6 and drop the lowest.'),
+            Wrap(
+              spacing: 12,
+              runSpacing: 12,
               children: [
-                SizedBox(width: 130, child: Text(abilityNames[a]!)),
-                SizedBox(width: 200, child: _scoreEditor(a)),
-                const SizedBox(width: 16),
-                Text(_bonusText(a)),
-                const SizedBox(width: 16),
-                Text('= ${s.score(a)}  (${signed(s.mod(a))})',
-                    style: const TextStyle(fontWeight: FontWeight.bold)),
+                for (final a in abilityKeys)
+                  Container(
+                    width: 136,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: RK.coal,
+                      border: Border.all(color: RK.line),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Column(children: [
+                      Text(abilityNames[a]!.toUpperCase(),
+                          style: const TextStyle(fontFamily: titleFont, fontSize: 11, color: RK.grey)),
+                      Text('${s.score(a)}', style: theme.textTheme.headlineMedium),
+                      Text(signed(s.mod(a)),
+                          style: const TextStyle(color: RK.red, fontWeight: FontWeight.bold)),
+                      const SizedBox(height: 6),
+                      _scoreEditor(a),
+                      Text(_bonusText(a), style: const TextStyle(fontSize: 11, color: RK.grey)),
+                    ]),
+                  ),
               ],
             ),
-          ),
+          ]),
+        ),
+        for (final l in s.asiLevelsReached) _asiPanel(l),
       ],
     );
   }
 
   String _bonusText(String a) {
-    final sp = sheet.species?.abilityBonus[a] ?? 0;
-    final bg = sheet.is2024 ? (c.backgroundBonus[a] ?? 0) : 0;
-    final total = sp + bg;
-    return total == 0 ? '' : '${signed(total)} ${sp != 0 ? 'species' : 'background'}';
+    final s = sheet;
+    final total = s.score(a) - (c.baseScores[a] ?? 10);
+    return total == 0 ? 'base ${c.baseScores[a]}' : 'base ${c.baseScores[a]} ${signed(total)}';
   }
 
   Widget _scoreEditor(String a) {
@@ -561,7 +745,8 @@ class _BuilderScreenState extends State<BuilderScreen> {
     switch (c.abilityMethod) {
       case 'standard':
         return DropdownButton<int>(
-          value: value,
+          value: _standardArray.contains(value) ? value : null,
+          isDense: true,
           items: [for (final v in _standardArray) DropdownMenuItem(value: v, child: Text('$v'))],
           onChanged: (v) => setState(() {
             if (v == null) return;
@@ -572,93 +757,187 @@ class _BuilderScreenState extends State<BuilderScreen> {
         );
       case 'pointbuy':
         final next = _pointCost[value + 1];
-        final canUp = value < 15 &&
-            next != null &&
-            _pointsSpent - (_pointCost[value] ?? 0) + next <= _pointBudget;
-        return Row(
-          children: [
-            IconButton(
+        final canUp =
+            value < 15 && next != null && _pointsSpent - (_pointCost[value] ?? 0) + next <= _pointBudget;
+        return Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          IconButton(
+              visualDensity: VisualDensity.compact,
               icon: const Icon(Icons.remove),
-              onPressed: value > 8 ? () => setState(() => c.baseScores[a] = value - 1) : null,
-            ),
-            Text('$value'),
-            IconButton(
+              onPressed: value > 8 ? () => setState(() => c.baseScores[a] = value - 1) : null),
+          Text('$value'),
+          IconButton(
+              visualDensity: VisualDensity.compact,
               icon: const Icon(Icons.add),
-              onPressed: canUp ? () => setState(() => c.baseScores[a] = value + 1) : null,
-            ),
-          ],
-        );
+              onPressed: canUp ? () => setState(() => c.baseScores[a] = value + 1) : null),
+        ]);
       default:
-        return Row(
-          children: [
-            SizedBox(
-              width: 70,
-              child: TextFormField(
-                key: ValueKey('$a-$value'),
-                initialValue: '$value',
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(isDense: true),
-                onChanged: (t) {
-                  final v = int.tryParse(t);
-                  if (v != null && v >= 1 && v <= 20) setState(() => c.baseScores[a] = v);
-                },
-              ),
+        return Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          SizedBox(
+            width: 56,
+            child: TextFormField(
+              key: ValueKey('$a-$value'),
+              initialValue: '$value',
+              keyboardType: TextInputType.number,
+              textAlign: TextAlign.center,
+              decoration: const InputDecoration(isDense: true),
+              onChanged: (t) {
+                final v = int.tryParse(t);
+                if (v != null && v >= 1 && v <= 20) setState(() => c.baseScores[a] = v);
+              },
             ),
-            IconButton(
-              tooltip: 'Roll 4d6, drop the lowest',
-              icon: const Icon(Icons.casino),
-              onPressed: () => setState(() {
-                final rolls = [for (var i = 0; i < 4; i++) rollDie(6)]..sort();
-                c.baseScores[a] = rolls.skip(1).fold(0, (x, y) => x + y);
-              }),
-            ),
-          ],
-        );
+          ),
+          IconButton(
+            tooltip: 'Roll 4d6, drop the lowest',
+            icon: const Icon(Icons.casino, color: RK.red),
+            onPressed: () => setState(() {
+              final rolls = [for (var i = 0; i < 4; i++) rollDie(6)]..sort();
+              c.baseScores[a] = rolls.skip(1).fold(0, (x, y) => x + y);
+            }),
+          ),
+        ]);
     }
   }
 
-  // ---------- Step 6: Equipment ----------
+  Widget _asiPanel(int level) {
+    final choice = c.asi.putIfAbsent('$level', () => AsiChoice());
+    final keys = choice.bonus.entries.expand((e) => List.filled(e.value, e.key)).toList();
+    final first = keys.isNotEmpty ? keys[0] : null;
+    final second = keys.length > 1 ? keys[1] : null;
+    final feats = content.feats.where((f) => f.category == 'general').toList();
+    void setPair(String? a, String? b) {
+      final m = <String, int>{};
+      if (a != null) m[a] = (m[a] ?? 0) + 1;
+      if (b != null) m[b] = (m[b] ?? 0) + 1;
+      choice.bonus = m;
+    }
+
+    return GamePanel(
+      title: 'Level $level: Ability Score Improvement',
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        _help('Raise one ability by 2, or two abilities by 1 each (max 20). Or take a feat instead.'),
+        SegmentedButton<String>(
+          segments: const [
+            ButtonSegment(value: 'asi', label: Text('ABILITY SCORES')),
+            ButtonSegment(value: 'feat', label: Text('FEAT')),
+          ],
+          selected: {choice.kind},
+          onSelectionChanged: (s) => setState(() => choice.kind = s.first),
+        ),
+        const SizedBox(height: 10),
+        if (choice.kind == 'asi')
+          Wrap(spacing: 24, children: [
+            DropdownButton<String>(
+              hint: const Text('First +1'),
+              value: first,
+              items: [for (final a in abilityKeys) DropdownMenuItem(value: a, child: Text('+1 ${abilityNames[a]}'))],
+              onChanged: (v) => setState(() => setPair(v, second)),
+            ),
+            DropdownButton<String>(
+              hint: const Text('Second +1'),
+              value: second,
+              items: [for (final a in abilityKeys) DropdownMenuItem(value: a, child: Text('+1 ${abilityNames[a]}'))],
+              onChanged: (v) => setState(() => setPair(first, v)),
+            ),
+          ])
+        else
+          _tiles<Feat>(
+            items: feats,
+            selectedId: choice.featId,
+            id: (f) => f.id,
+            title: (f) => f.name,
+            subtitle: (f) => _short(f.text),
+            onPick: (f) => choice.featId = f.id,
+          ),
+      ]),
+    );
+  }
+
+  // ---------- Spells ----------
+
+  Widget _spellStep() {
+    final s = sheet;
+    final cls = s.charClass!;
+    final list = s.classSpellList;
+    final cantripLimit = s.cantripsAllowed;
+    final spellLimit = s.spellsAllowed;
+    final maxLevel = s.maxSpellLevel;
+    bool match(Spell sp) =>
+        spellSearch.isEmpty || sp.name.toLowerCase().contains(spellSearch.toLowerCase());
+    final cantrips = list.where((sp) => sp.level == 0 && match(sp)).toList();
+    final levelled = list.where((sp) => sp.level > 0 && sp.level <= maxLevel && match(sp)).toList()
+      ..sort((a, b) => a.level != b.level ? a.level.compareTo(b.level) : a.name.compareTo(b.name));
+    if (maxLevel == 0 && cantripLimit == 0) {
+      return GamePanel(
+        title: 'Spells',
+        child: Text('${cls.name}s start casting spells at level ${cls.spellStartLevel ?? 2}. '
+            'Come back here when you level up.'),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        GamePanel(
+          title: 'Spellcasting',
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Spellcasting ability: ${abilityNames[cls.spellAbility]} · '
+                'Save DC ${s.spellSaveDc} · Spell attack ${signed(s.spellAttack)}'),
+            Text('Spell slots: ${[for (var i = 0; i < s.spellSlots.length; i++) if (s.spellSlots[i] > 0) 'L${i + 1}×${s.spellSlots[i]}'].join('  ')}'),
+            const SizedBox(height: 8),
+            TextField(
+              decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Search spells'),
+              onChanged: (v) => setState(() => spellSearch = v),
+            ),
+          ]),
+        ),
+        if (cantripLimit > 0)
+          GamePanel(
+            title: 'Cantrips: ${c.cantrips.length} of $cantripLimit',
+            child: _spellPicker(cantrips, c.cantrips, cantripLimit),
+          ),
+        if (spellLimit > 0 && maxLevel > 0)
+          GamePanel(
+            title: '${s.spellListLabel}: ${c.spells.length} of $spellLimit',
+            child: _spellPicker(levelled, c.spells, spellLimit),
+          ),
+      ],
+    );
+  }
+
+  Widget _spellPicker(List<Spell> spells, List<String> picked, int limit) {
+    return Column(
+      children: [
+        for (final sp in spells)
+          CheckboxListTile(
+            dense: true,
+            value: picked.contains(sp.id),
+            activeColor: RK.red,
+            title: Text('${sp.name}  ·  ${sp.levelLabel}',
+                style: const TextStyle(fontWeight: FontWeight.w600)),
+            subtitle: Text(
+                '${sp.school} · ${sp.castingTime} · ${sp.range}${sp.concentration ? ' · Concentration' : ''}\n${_short(sp.text, 140)}',
+                style: const TextStyle(color: RK.grey)),
+            onChanged: (on) => setState(() {
+              if (on == true && picked.length < limit) picked.add(sp.id);
+              if (on == false) picked.remove(sp.id);
+            }),
+          ),
+      ],
+    );
+  }
+
+  // ---------- Equipment ----------
 
   Widget _equipmentStep() {
     final s = sheet;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _heading('Armor'),
-        _help('Heavier armor gives a better Armor Class (AC) but ignores some or all of your Dexterity.'),
-        _choiceList<Armor>(
-          items: content.armor,
-          selectedId: c.armorId,
-          id: (a) => a.id,
-          title: (a) => a.name,
-          subtitle: (a) {
-            final dex = a.dexMax == 0
-                ? ''
-                : (a.dexMax >= 99 ? ' + Dex' : ' + Dex (max ${a.dexMax})');
-            final str = a.strReq > 0 ? ' · needs Strength ${a.strReq}' : '';
-            return 'AC ${a.ac}$dex$str';
-          },
-          onPick: (a) => c.armorId = a.id,
-        ),
-        CheckboxListTile(
-          title: const Text('Shield (+2 AC)'),
-          subtitle: const Text('Takes one hand, so no two-handed weapons while it\'s held.'),
-          value: c.shield,
-          onChanged: (v) => setState(() => c.shield = v ?? false),
-        ),
-        Text('Your AC: ${s.armorClass}', style: const TextStyle(fontWeight: FontWeight.bold)),
-        if (s.armor.strReq > s.score('str'))
-          Text('Your Strength is below ${s.armor.strReq}, so this armor lowers your speed by 10 ft.',
-              style: TextStyle(color: Theme.of(context).colorScheme.error)),
-        _heading('Weapons'),
-        _help('Each weapon you carry gets its own attack card on your dashboard.'),
-        Wrap(
+    final simple = content.weapons.where((w) => w.category == 'simple').toList();
+    final martial = content.weapons.where((w) => w.category == 'martial').toList();
+    Widget weaponChips(List<Weapon> list) => Wrap(
           spacing: 8,
           runSpacing: 8,
           children: [
-            for (final w in content.weapons)
+            for (final w in list)
               FilterChip(
-                label: Text('${w.name} (${w.damage}${w.versatile != null ? '/${w.versatile}' : ''} ${w.damageType})'),
+                label: Text('${w.name} ${w.damage}${w.versatile != null ? '/${w.versatile}' : ''}'),
                 selected: c.weaponIds.contains(w.id),
                 onSelected: (on) => setState(() {
                   if (on) {
@@ -669,12 +948,77 @@ class _BuilderScreenState extends State<BuilderScreen> {
                 }),
               ),
           ],
+        );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        GamePanel(
+          title: 'Armor (AC ${s.armorClass})',
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            _help('Your class can wear: ${s.charClass?.armor.map((a) => a.replaceAll('-', ' ')).join(', ') ?? '?'}. '
+                'Heavier armor gives better AC but ignores some or all of your Dexterity.'),
+            _tiles<Armor>(
+              items: [noArmor, ...content.bodyArmor],
+              selectedId: c.armorId,
+              id: (a) => a.id,
+              title: (a) => a.name,
+              subtitle: (a) {
+                final dex = a.dexMax == 0 ? '' : (a.dexMax >= 99 ? ' + Dex' : ' + Dex (max ${a.dexMax})');
+                return '${a.type} · AC ${a.ac}$dex${a.strReq > 0 ? ' · Str ${a.strReq}' : ''}';
+              },
+              width: 190,
+              onPick: (a) => c.armorId = a.id,
+            ),
+            const SizedBox(height: 8),
+            CheckboxListTile(
+              title: const Text('Shield (+2 AC)'),
+              activeColor: RK.red,
+              value: c.shield,
+              onChanged: (v) => setState(() => c.shield = v ?? false),
+            ),
+            Text('AC ${s.armorClass} - ${s.acNote}', style: const TextStyle(fontWeight: FontWeight.bold)),
+          ]),
+        ),
+        GamePanel(
+          title: 'Weapons',
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            _help('Each weapon gets its own guided attack card on your dashboard.'),
+            const Text('Simple', style: TextStyle(fontFamily: titleFont, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 6),
+            weaponChips(simple),
+            const SizedBox(height: 12),
+            const Text('Martial', style: TextStyle(fontFamily: titleFont, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 6),
+            weaponChips(martial),
+          ]),
+        ),
+        GamePanel(
+          title: 'Gold and gear',
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            SizedBox(
+              width: 200,
+              child: TextFormField(
+                initialValue: '${c.gold}',
+                decoration: const InputDecoration(labelText: 'Gold pieces'),
+                keyboardType: TextInputType.number,
+                onChanged: (v) => c.gold = int.tryParse(v) ?? c.gold,
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              initialValue: c.inventory,
+              maxLines: 5,
+              decoration: const InputDecoration(
+                  labelText: 'Other gear', hintText: 'Explorer\'s pack, rope, torches, holy symbol...'),
+              onChanged: (v) => c.inventory = v,
+            ),
+          ]),
         ),
       ],
     );
   }
 
-  // ---------- Step 7: Review ----------
+  // ---------- Review ----------
 
   Widget _reviewStep() {
     c.name = nameCtrl.text.trim();
@@ -682,32 +1026,44 @@ class _BuilderScreenState extends State<BuilderScreen> {
     final problems = s.problems;
     final theme = Theme.of(context);
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (problems.isNotEmpty) ...[
-          Text('Before you can save:', style: TextStyle(color: theme.colorScheme.error)),
-          for (final p in problems) Text('•  $p', style: TextStyle(color: theme.colorScheme.error)),
-          const SizedBox(height: 12),
-        ],
-        Text(c.name.isEmpty ? '(no name)' : c.name, style: theme.textTheme.headlineSmall),
-        Text('${s.species?.name ?? '?'} ${s.charClass?.name ?? '?'} ${c.level}'
-            '${s.subclass != null ? ' (${s.subclass!.name})' : ''} · ${s.background?.name ?? '?'} · ${c.rules} rules'),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 16,
-          runSpacing: 8,
-          children: [
-            for (final a in abilityKeys) Text('${a.toUpperCase()} ${s.score(a)} (${signed(s.mod(a))})'),
-          ],
+        if (problems.isNotEmpty)
+          GamePanel(
+            title: 'Before you can save',
+            highlight: true,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              for (final p in problems) Text('•  $p', style: const TextStyle(color: Color(0xFFFF8A8A))),
+            ]),
+          ),
+        GamePanel(
+          highlight: problems.isEmpty,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(c.name.isEmpty ? '(no name)' : c.name, style: theme.textTheme.headlineMedium),
+            Text('Level ${c.level} ${s.subrace?.name ?? s.species?.name ?? '?'} ${s.charClass?.name ?? '?'}'
+                '${s.subclass != null ? ' (${s.subclass!.name})' : ''} · ${s.background?.name ?? '?'} · ${c.rules} rules',
+                style: const TextStyle(color: RK.grey)),
+            const SizedBox(height: 16),
+            Wrap(spacing: 10, runSpacing: 10, children: [
+              StatBadge(label: 'HP', value: '${s.maxHp}', accent: true),
+              StatBadge(label: 'AC', value: '${s.armorClass}'),
+              StatBadge(label: 'Speed', value: '${s.speed}'),
+              StatBadge(label: 'Init', value: signed(s.initiative)),
+              StatBadge(label: 'Prof', value: signed(s.profBonus)),
+              for (final a in abilityKeys) StatBadge(label: a, value: '${s.score(a)}'),
+            ]),
+            const SizedBox(height: 16),
+            Text('Skills: ${s.skillProfs.map(skillName).join(', ')}'),
+            if (c.expertise.isNotEmpty) Text('Expertise: ${c.expertise.map(skillName).join(', ')}'),
+            if (s.feats.isNotEmpty) Text('Feats: ${s.feats.map((f) => f.name).join(', ')}'),
+            if (s.fightingStyleName != null) Text('Fighting style: ${s.fightingStyleName}'),
+            if (c.cantrips.isNotEmpty || c.spells.isNotEmpty)
+              Text('Spells: ${[...s.chosenCantrips, ...s.chosenSpells].map((x) => x.name).join(', ')}'),
+            const SizedBox(height: 8),
+            for (final atk in s.attacks)
+              Text('${atk.weapon.name}: ${signed(atk.toHit)} to hit, ${atk.damageExpr()} ${atk.weapon.damageType}'),
+          ]),
         ),
-        const SizedBox(height: 8),
-        Text('HP ${s.maxHp} · AC ${s.armorClass} · Speed ${s.speed} ft · '
-            'Initiative ${signed(s.initiative)} · Proficiency ${signed(s.profBonus)}'),
-        Text('Skills: ${s.skillProfs.map(skillName).join(', ')}'),
-        Text('Feats: ${s.feats.map((f) => f.name).join(', ')}'),
-        const SizedBox(height: 8),
-        for (final atk in s.attacks)
-          Text('${atk.weapon.name}: ${signed(atk.toHit)} to hit, ${atk.damageExpr()} ${atk.weapon.damageType}'),
       ],
     );
   }

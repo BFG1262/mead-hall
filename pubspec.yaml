@@ -1,7 +1,7 @@
 name: mead_hall
 description: "Mead Hall - a same-table 5e play companion: character builder, player dashboard, dice."
 publish_to: 'none'
-version: 0.1.0+1
+version: 0.2.0+2
 
 environment:
   sdk: ">=3.5.0 <4.0.0"
@@ -20,3 +20,11 @@ flutter:
   uses-material-design: true
   assets:
     - assets/content/
+  fonts:
+    - family: Cinzel
+      fonts:
+        - asset: assets/fonts/Cinzel.ttf
+    - family: CinzelDecorative
+      fonts:
+        - asset: assets/fonts/CinzelDecorative-Bold.ttf
+          weight: 700

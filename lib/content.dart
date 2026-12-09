@@ -38,139 +38,324 @@ const skills = <String, (String, String)>{
 
 String skillName(String id) => skills[id]?.$1 ?? id;
 
+/// Actions every character can take, in Mead Hall's own words.
+const standardActions = <(String, String)>[
+  ('Attack', 'Make a weapon attack. Your attack cards show exactly what to roll.'),
+  ('Cast a Spell', 'Cast a spell with a casting time of one action. Your spell cards show what to roll.'),
+  ('Dash', 'Move again: your movement this turn is doubled.'),
+  ('Disengage', 'Your movement doesn\'t provoke Opportunity Attacks for the rest of this turn.'),
+  ('Dodge', 'Until your next turn, attacks against you have Disadvantage and you have Advantage on Dexterity saves.'),
+  ('Help', 'Give an ally Advantage on their next check, or on their next attack against an enemy next to you.'),
+  ('Hide', 'Make a Dexterity (Stealth) check to hide when you\'re out of sight.'),
+  ('Ready', 'Pick a trigger and an action. When the trigger happens before your next turn, use your Reaction to do it.'),
+  ('Search', 'Make a Wisdom (Perception) or Intelligence (Investigation) check to look for something.'),
+  ('Use an Object', 'Do something with an object, like drinking a potion or pulling a lever.'),
+];
+
+typedef J = Map<String, dynamic>;
+
+List<String> _strs(dynamic v) =>
+    v == null ? <String>[] : (v as List).map((e) => e.toString()).toList();
+
+List<J> _maps(dynamic v) =>
+    v == null ? <J>[] : (v as List).map((e) => e as J).toList();
+
+Map<String, int> _intMap(dynamic v) => v == null
+    ? <String, int>{}
+    : (v as J).map((k, val) => MapEntry(k, (val as num).toInt()));
+
 class Trait {
   final String name;
   final String text;
   final int level;
-  Trait(this.name, this.text, [this.level = 1]);
-  factory Trait.fromJson(Map<String, dynamic> j) =>
-      Trait(j['name'] as String, j['text'] as String, (j['level'] as int?) ?? 1);
+  const Trait(this.name, this.text, [this.level = 1]);
+  factory Trait.fromJson(J j) => Trait(
+      j['name'] as String, (j['text'] as String?) ?? '', (j['level'] as num?)?.toInt() ?? 1);
 }
 
-List<String> _strings(dynamic v) =>
-    v == null ? <String>[] : (v as List).map((e) => e as String).toList();
+List<Trait> _traits(dynamic v) => _maps(v).map(Trait.fromJson).toList();
 
-List<Trait> _traits(dynamic v) => v == null
-    ? <Trait>[]
-    : (v as List).map((e) => Trait.fromJson(e as Map<String, dynamic>)).toList();
+class Subrace {
+  final String id, name, text;
+  final Map<String, int> abilityBonus;
+  final List<Trait> traits;
+  final List<String> skills;
+  Subrace.fromJson(J j)
+      : id = j['id'] as String,
+        name = j['name'] as String,
+        text = (j['text'] as String?) ?? '',
+        abilityBonus = _intMap(j['abilityBonus']),
+        traits = _traits(j['traits']),
+        skills = _strs(j['skills']);
+}
 
 class Species {
-  final String id, name, rules, size, languages;
+  final String id, name, size, languages, text;
   final int speed, skillChoices;
   final bool originFeat;
   final Map<String, int> abilityBonus;
+  final int abilityChoiceCount;
+  final List<String> abilityChoiceFrom;
+  final List<String> skills;
   final List<Trait> traits;
-  Species.fromJson(Map<String, dynamic> j)
+  final List<Subrace> subraces;
+  Species.fromJson(J j)
       : id = j['id'] as String,
         name = j['name'] as String,
-        rules = j['rules'] as String,
-        size = j['size'] as String,
-        languages = j['languages'] as String,
-        speed = j['speed'] as int,
-        skillChoices = j['skillChoices'] as int,
-        originFeat = j['originFeat'] as bool,
-        abilityBonus = (j['abilityBonus'] as Map<String, dynamic>)
-            .map((k, v) => MapEntry(k, v as int)),
-        traits = _traits(j['traits']);
+        size = (j['size'] as String?) ?? 'Medium',
+        languages = (j['languages'] as String?) ?? '',
+        text = (j['text'] as String?) ?? '',
+        speed = (j['speed'] as num?)?.toInt() ?? 30,
+        skillChoices = (j['skillChoices'] as num?)?.toInt() ?? 0,
+        originFeat = (j['originFeat'] as bool?) ?? false,
+        abilityBonus = _intMap(j['abilityBonus']),
+        abilityChoiceCount = ((j['abilityChoice'] as J?)?['count'] as num?)?.toInt() ?? 0,
+        abilityChoiceFrom = _strs((j['abilityChoice'] as J?)?['from']),
+        skills = _strs(j['skills']),
+        traits = _traits(j['traits']),
+        subraces = _maps(j['subraces']).map(Subrace.fromJson).toList();
+}
+
+class Resource {
+  final int max;
+  final String rest; // 'short' or 'long'
+  const Resource(this.max, this.rest);
+}
+
+class ClassLevel {
+  final int level, prof, cantrips;
+  final int? spellsKnown, prepared;
+  final List<Trait> features;
+  final List<int> slots;
+  final Map<String, Resource> resources;
+  final Map<String, dynamic> extra;
+  ClassLevel.fromJson(J j)
+      : level = (j['level'] as num).toInt(),
+        prof = (j['prof'] as num?)?.toInt() ?? 2,
+        cantrips = (j['cantrips'] as num?)?.toInt() ?? 0,
+        spellsKnown = (j['spellsKnown'] as num?)?.toInt(),
+        prepared = (j['prepared'] as num?)?.toInt(),
+        features = _traits(j['features']),
+        slots = (j['slots'] as List? ?? []).map((e) => (e as num).toInt()).toList(),
+        resources = (j['resources'] as J? ?? {}).map((k, v) => MapEntry(
+            k, Resource(((v as J)['max'] as num).toInt(), v['rest'] as String))),
+        extra = (j['extra'] as J?) ?? {};
 }
 
 class Subclass {
-  final String id, name;
+  final String id, name, text;
   final List<Trait> features;
-  Subclass.fromJson(Map<String, dynamic> j)
+  Subclass.fromJson(J j)
       : id = j['id'] as String,
         name = j['name'] as String,
+        text = (j['text'] as String?) ?? '',
         features = _traits(j['features']);
 }
 
-class CharClass {
-  final String id, name, rules, armorProf, weaponProf;
-  final int hitDie, skillCount, masteryCount, subclassLevel;
-  final List<String> saves, skillOptions, fightingStyles;
-  final List<Trait> features;
-  final List<Subclass> subclasses;
-  CharClass.fromJson(Map<String, dynamic> j)
+class StyleOption {
+  final String id, name, text;
+  StyleOption.fromJson(J j)
       : id = j['id'] as String,
         name = j['name'] as String,
-        rules = j['rules'] as String,
-        armorProf = j['armorProf'] as String,
-        weaponProf = j['weaponProf'] as String,
-        hitDie = j['hitDie'] as int,
-        skillCount = j['skillCount'] as int,
-        masteryCount = j['masteryCount'] as int,
-        subclassLevel = j['subclassLevel'] as int,
-        saves = _strings(j['saves']),
-        skillOptions = _strings(j['skillOptions']),
-        fightingStyles = _strings(j['fightingStyles']),
-        features = _traits(j['features']),
-        subclasses = (j['subclasses'] as List)
-            .map((e) => Subclass.fromJson(e as Map<String, dynamic>))
-            .toList();
+        text = (j['text'] as String?) ?? '';
+}
+
+class CharClass {
+  final String id, name, caster;
+  final int hitDie, skillCount, subclassLevel;
+  final String? spellAbility;
+  final int? spellStartLevel, fightingStyleLevel;
+  final bool prepares;
+  final List<String> saves, skillOptions, proficiencies, armor;
+  final List<int> asiLevels, expertiseLevels;
+  final List<StyleOption> fightingStyles;
+  final List<ClassLevel> levels;
+  final List<Subclass> subclasses;
+  CharClass.fromJson(J j)
+      : id = j['id'] as String,
+        name = j['name'] as String,
+        caster = (j['caster'] as String?) ?? 'none',
+        hitDie = (j['hitDie'] as num).toInt(),
+        skillCount = (j['skillCount'] as num?)?.toInt() ?? 0,
+        subclassLevel = (j['subclassLevel'] as num?)?.toInt() ?? 3,
+        spellAbility = j['spellAbility'] as String?,
+        spellStartLevel = (j['spellStartLevel'] as num?)?.toInt(),
+        fightingStyleLevel = (j['fightingStyleLevel'] as num?)?.toInt(),
+        prepares = (j['prepares'] as bool?) ?? false,
+        saves = _strs(j['saves']),
+        skillOptions = _strs(j['skillOptions']),
+        proficiencies = _strs(j['proficiencies']),
+        armor = _strs(j['armor']),
+        asiLevels = (j['asiLevels'] as List? ?? []).map((e) => (e as num).toInt()).toList(),
+        expertiseLevels =
+            (j['expertiseLevels'] as List? ?? []).map((e) => (e as num).toInt()).toList(),
+        fightingStyles = _maps(j['fightingStyles']).map(StyleOption.fromJson).toList(),
+        levels = _maps(j['levels']).map(ClassLevel.fromJson).toList(),
+        subclasses = _maps(j['subclasses']).map(Subclass.fromJson).toList();
+
+  ClassLevel at(int level) => levels.firstWhere((l) => l.level == level, orElse: () => levels.first);
 }
 
 class Background {
-  final String id, name, rules, languages;
+  final String id, name, languages;
   final List<String> skills, tools, abilityOptions;
-  final String? feat;
+  final String? feat, featNote;
   final Trait? feature;
-  Background.fromJson(Map<String, dynamic> j)
+  Background.fromJson(J j)
       : id = j['id'] as String,
         name = j['name'] as String,
-        rules = j['rules'] as String,
-        languages = j['languages'] as String,
-        skills = _strings(j['skills']),
-        tools = _strings(j['tools']),
-        abilityOptions = _strings(j['abilityOptions']),
+        languages = (j['languages'] as String?) ?? '',
+        skills = _strs(j['skills']),
+        tools = _strs(j['tools']),
+        abilityOptions = _strs(j['abilityOptions']),
         feat = j['feat'] as String?,
-        feature = j['feature'] == null
-            ? null
-            : Trait.fromJson(j['feature'] as Map<String, dynamic>);
+        featNote = j['featNote'] as String?,
+        feature = j['feature'] == null ? null : Trait.fromJson(j['feature'] as J);
 }
 
 class Feat {
-  final String id, name, rules, category, text;
-  Feat.fromJson(Map<String, dynamic> j)
+  final String id, name, category, text;
+  Feat.fromJson(J j)
       : id = j['id'] as String,
         name = j['name'] as String,
-        rules = j['rules'] as String,
-        category = j['category'] as String,
-        text = j['text'] as String;
+        category = (j['category'] as String?) ?? 'general',
+        text = (j['text'] as String?) ?? '';
 }
 
 class Weapon {
-  final String id, name, category, damage, damageType, mastery;
+  final String id, name, category, damage, damageType;
   final bool ranged;
   final List<String> properties;
-  final String? range, versatile;
-  Weapon.fromJson(Map<String, dynamic> j)
+  final String? range, versatile, mastery;
+  Weapon.fromJson(J j)
       : id = j['id'] as String,
         name = j['name'] as String,
         category = j['category'] as String,
         damage = j['damage'] as String,
         damageType = j['damageType'] as String,
-        mastery = j['mastery'] as String,
         ranged = j['ranged'] as bool,
-        properties = _strings(j['properties']),
+        properties = _strs(j['properties']),
         range = j['range'] as String?,
-        versatile = j['versatile'] as String?;
-
+        versatile = j['versatile'] as String?,
+        mastery = j['mastery'] as String?;
   bool has(String p) => properties.contains(p);
 }
 
 class Armor {
   final String id, name, type;
   final int ac, dexMax, strReq;
-  Armor.fromJson(Map<String, dynamic> j)
+  final bool stealthDis;
+  const Armor(this.id, this.name, this.type, this.ac, this.dexMax, this.strReq, this.stealthDis);
+  Armor.fromJson(J j)
       : id = j['id'] as String,
         name = j['name'] as String,
         type = j['type'] as String,
-        ac = j['ac'] as int,
-        dexMax = j['dexMax'] as int,
-        strReq = j['strReq'] as int;
+        ac = (j['ac'] as num).toInt(),
+        dexMax = (j['dexMax'] as num).toInt(),
+        strReq = (j['strReq'] as num?)?.toInt() ?? 0,
+        stealthDis = (j['stealthDis'] as bool?) ?? false;
 }
 
-/// All rules content loaded from the bundled content files.
-class Content {
+const noArmor = Armor('none', 'No armor', 'none', 10, 99, 0, false);
+
+class SpellDamage {
+  final String type;
+  final Map<String, String>? byCharLevel, bySlot;
+  SpellDamage.fromJson(J j)
+      : type = (j['type'] as String?) ?? '',
+        byCharLevel = (j['byCharLevel'] as J?)?.map((k, v) => MapEntry(k, v as String)),
+        bySlot = (j['bySlot'] as J?)?.map((k, v) => MapEntry(k, v as String));
+}
+
+class Spell {
+  final String id, name, school, castingTime, range, components, duration, text, higher;
+  final int level;
+  final bool concentration, ritual;
+  final List<String> classes;
+  final String? attack, save, upcast;
+  final SpellDamage? damage;
+  final Map<String, String>? heal;
+  Spell.fromJson(J j)
+      : id = j['id'] as String,
+        name = j['name'] as String,
+        school = (j['school'] as String?) ?? '',
+        castingTime = (j['castingTime'] as String?) ?? '',
+        range = (j['range'] as String?) ?? '',
+        components = (j['components'] as String?) ?? '',
+        duration = (j['duration'] as String?) ?? '',
+        text = (j['text'] as String?) ?? '',
+        higher = (j['higher'] as String?) ?? '',
+        level = (j['level'] as num).toInt(),
+        concentration = (j['concentration'] as bool?) ?? false,
+        ritual = (j['ritual'] as bool?) ?? false,
+        classes = _strs(j['classes']),
+        attack = j['attack'] as String?,
+        save = j['save'] as String?,
+        upcast = j['upcast'] as String?,
+        damage = j['damage'] == null ? null : SpellDamage.fromJson(j['damage'] as J),
+        heal = (j['heal'] as J?)?.map((k, v) => MapEntry(k, v as String));
+
+  String get levelLabel => level == 0 ? 'Cantrip' : 'Level $level';
+}
+
+class MonsterAction {
+  final String name, text;
+  final int? toHit;
+  final List<String> damage;
+  MonsterAction.fromJson(J j)
+      : name = j['name'] as String,
+        text = (j['text'] as String?) ?? '',
+        toHit = (j['toHit'] as num?)?.toInt(),
+        damage = _strs(j['damage']);
+}
+
+class Monster {
+  final String id, name, size, type, alignment, hitDice, speed, saves, skills;
+  final String resist, immune, vulnerable, conditionImmune, senses, languages;
+  final int ac, hp, xp;
+  final num cr;
+  final Map<String, int> scores;
+  final List<MonsterAction> traits, actions, bonusActions, reactions, legendary;
+  Monster.fromJson(J j)
+      : id = j['id'] as String,
+        name = j['name'] as String,
+        size = (j['size'] as String?) ?? '',
+        type = (j['type'] as String?) ?? '',
+        alignment = (j['alignment'] as String?) ?? '',
+        hitDice = (j['hitDice'] as String?) ?? '',
+        speed = (j['speed'] as String?) ?? '',
+        saves = (j['saves'] as String?) ?? '',
+        skills = (j['skills'] as String?) ?? '',
+        resist = (j['resist'] as String?) ?? '',
+        immune = (j['immune'] as String?) ?? '',
+        vulnerable = (j['vulnerable'] as String?) ?? '',
+        conditionImmune = (j['conditionImmune'] as String?) ?? '',
+        senses = (j['senses'] as String?) ?? '',
+        languages = (j['languages'] as String?) ?? '',
+        ac = (j['ac'] as num?)?.toInt() ?? 10,
+        hp = (j['hp'] as num?)?.toInt() ?? 1,
+        xp = (j['xp'] as num?)?.toInt() ?? 0,
+        cr = (j['cr'] as num?) ?? 0,
+        scores = _intMap(j['scores']),
+        traits = _maps(j['traits']).map(MonsterAction.fromJson).toList(),
+        actions = _maps(j['actions']).map(MonsterAction.fromJson).toList(),
+        bonusActions = _maps(j['bonusActions']).map(MonsterAction.fromJson).toList(),
+        reactions = _maps(j['reactions']).map(MonsterAction.fromJson).toList(),
+        legendary = _maps(j['legendary']).map(MonsterAction.fromJson).toList();
+
+  String get crLabel {
+    if (cr == 0.125) return '1/8';
+    if (cr == 0.25) return '1/4';
+    if (cr == 0.5) return '1/2';
+    return '${cr.toInt()}';
+  }
+
+  int get initiativeMod => (((scores['dex'] ?? 10) - 10) / 2).floor();
+}
+
+/// All rules content for one ruleset (2014 or 2024).
+class RuleSet {
+  final String rules;
   final List<Species> species;
   final List<CharClass> classes;
   final List<Background> backgrounds;
@@ -178,46 +363,22 @@ class Content {
   final List<Weapon> weapons;
   final List<Armor> armor;
   final Map<String, String> masteries;
-  final List<Trait> actions;
+  final List<Spell> spells;
+  final List<Monster> monsters;
+  final List<Trait> conditions;
 
-  Content._(this.species, this.classes, this.backgrounds, this.feats,
-      this.weapons, this.armor, this.masteries, this.actions);
-
-  static late Content instance;
-
-  static Future<void> load() async {
-    final raw = await rootBundle.loadString('assets/content/srd.json');
-    final j = jsonDecode(raw) as Map<String, dynamic>;
-    List<Map<String, dynamic>> list(String k) =>
-        (j[k] as List).map((e) => e as Map<String, dynamic>).toList();
-    instance = Content._(
-      list('species').map(Species.fromJson).toList(),
-      list('classes').map(CharClass.fromJson).toList(),
-      list('backgrounds').map(Background.fromJson).toList(),
-      list('feats').map(Feat.fromJson).toList(),
-      list('weapons').map(Weapon.fromJson).toList(),
-      list('armor').map(Armor.fromJson).toList(),
-      {for (final m in list('masteries')) m['name'] as String: m['text'] as String},
-      list('actions').map((a) => Trait(a['name'] as String, a['text'] as String)).toList(),
-    );
-  }
-
-  List<Species> speciesFor(String rules) =>
-      species.where((s) => s.rules == rules).toList();
-  List<CharClass> classesFor(String rules) =>
-      classes.where((c) => c.rules == rules).toList();
-  List<Background> backgroundsFor(String rules) =>
-      backgrounds.where((b) => b.rules == rules).toList();
-  List<Feat> originFeats(String rules) =>
-      feats.where((f) => f.rules == rules && f.category == 'origin').toList();
-
-  Species? speciesById(String? id) => _find(species, id, (s) => s.id);
-  CharClass? classById(String? id) => _find(classes, id, (c) => c.id);
-  Background? backgroundById(String? id) => _find(backgrounds, id, (b) => b.id);
-  Feat? featById(String? id) => _find(feats, id, (f) => f.id);
-  Weapon? weaponById(String? id) => _find(weapons, id, (w) => w.id);
-  Armor armorById(String? id) =>
-      _find(armor, id, (a) => a.id) ?? armor.firstWhere((a) => a.id == 'none');
+  RuleSet.fromJson(J j)
+      : rules = j['rules'] as String,
+        species = _maps(j['species']).map(Species.fromJson).toList(),
+        classes = _maps(j['classes']).map(CharClass.fromJson).toList(),
+        backgrounds = _maps(j['backgrounds']).map(Background.fromJson).toList(),
+        feats = _maps(j['feats']).map(Feat.fromJson).toList(),
+        weapons = _maps(j['weapons']).map(Weapon.fromJson).toList(),
+        armor = _maps(j['armor']).map(Armor.fromJson).toList(),
+        masteries = (j['masteries'] as J? ?? {}).map((k, v) => MapEntry(k, v as String)),
+        spells = _maps(j['spells']).map(Spell.fromJson).toList(),
+        monsters = _maps(j['monsters']).map(Monster.fromJson).toList(),
+        conditions = _maps(j['conditions']).map(Trait.fromJson).toList();
 
   static T? _find<T>(List<T> items, String? id, String Function(T) key) {
     if (id == null) return null;
@@ -226,4 +387,29 @@ class Content {
     }
     return null;
   }
+
+  Species? speciesById(String? id) => _find(species, id, (s) => s.id);
+  CharClass? classById(String? id) => _find(classes, id, (c) => c.id);
+  Background? backgroundById(String? id) => _find(backgrounds, id, (b) => b.id);
+  Feat? featById(String? id) => _find(feats, id, (f) => f.id);
+  Weapon? weaponById(String? id) => _find(weapons, id, (w) => w.id);
+  Spell? spellById(String? id) => _find(spells, id, (s) => s.id);
+  Monster? monsterById(String? id) => _find(monsters, id, (m) => m.id);
+  Armor armorById(String? id) => _find(armor, id, (a) => a.id) ?? noArmor;
+
+  List<Armor> get bodyArmor => armor.where((a) => a.type != 'shield').toList();
+  List<Feat> featsOf(String category) => feats.where((f) => f.category == category).toList();
+}
+
+class Content {
+  static final Map<String, RuleSet> _sets = {};
+
+  static Future<void> load() async {
+    for (final r in ['2014', '2024']) {
+      final raw = await rootBundle.loadString('assets/content/srd-$r.json');
+      _sets[r] = RuleSet.fromJson(jsonDecode(raw) as J);
+    }
+  }
+
+  static RuleSet of(String rules) => _sets[rules] ?? _sets['2014']!;
 }

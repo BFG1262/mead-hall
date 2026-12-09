@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../dice.dart';
+import '../theme.dart';
 
 /// Shows a roll with app dice or real dice, logs it, and returns the result.
 Future<RollResult?> showRollDialog(
@@ -52,6 +54,9 @@ class _RollDialogState extends State<_RollDialog> {
   Advantage adv = Advantage.none;
   RollResult? result;
   late bool realDice = widget.realDice;
+  Timer? _anim;
+  int? _flicker;
+  double _turns = 0;
   final controllers = <TextEditingController>[];
   String? error;
 
@@ -73,6 +78,7 @@ class _RollDialogState extends State<_RollDialog> {
 
   @override
   void dispose() {
+    _anim?.cancel();
     for (final c in controllers) {
       c.dispose();
     }
@@ -80,7 +86,26 @@ class _RollDialogState extends State<_RollDialog> {
   }
 
   void _rollApp() {
-    setState(() => result = appRoll(widget.label, widget.expr, adv: adv));
+    if (_anim != null) return;
+    final rng = Random();
+    final maxFace = widget.expr.sidesList.isEmpty ? 6 : widget.expr.sidesList.reduce(max);
+    var ticks = 0;
+    _anim = Timer.periodic(const Duration(milliseconds: 55), (t) {
+      ticks++;
+      if (ticks >= 13) {
+        t.cancel();
+        _anim = null;
+        setState(() {
+          _flicker = null;
+          result = appRoll(widget.label, widget.expr, adv: adv);
+        });
+        return;
+      }
+      setState(() {
+        _flicker = rng.nextInt(maxFace) + 1;
+        _turns += 0.17;
+      });
+    });
   }
 
   void _addUpReal() {
@@ -140,7 +165,18 @@ class _RollDialogState extends State<_RollDialog> {
                 Text(widget.help!, style: theme.textTheme.bodyMedium),
               ],
               const SizedBox(height: 12),
-              if (r == null) ...[
+              if (r == null && _flicker != null)
+                Center(
+                  child: Column(children: [
+                    AnimatedRotation(
+                      turns: _turns,
+                      duration: const Duration(milliseconds: 55),
+                      child: const Icon(Icons.casino, size: 64, color: RK.red),
+                    ),
+                    Text('$_flicker', style: theme.textTheme.displayMedium?.copyWith(color: RK.grey)),
+                  ]),
+                )
+              else if (r == null) ...[
                 SegmentedButton<bool>(
                   segments: const [
                     ButtonSegment(value: false, icon: Icon(Icons.casino), label: Text('App dice')),
@@ -200,9 +236,16 @@ class _RollDialogState extends State<_RollDialog> {
                 ],
               ] else ...[
                 Center(
-                  child: Text('${r.total}',
-                      style: theme.textTheme.displayLarge
-                          ?.copyWith(color: theme.colorScheme.primary)),
+                  child: TweenAnimationBuilder<double>(
+                    tween: Tween(begin: 0.4, end: 1),
+                    duration: const Duration(milliseconds: 300),
+                    curve: Curves.elasticOut,
+                    builder: (context, v, child) => Transform.scale(scale: v, child: child),
+                    child: Text('${r.total}',
+                        style: theme.textTheme.displayLarge?.copyWith(
+                            color: RK.white,
+                            shadows: const [Shadow(color: RK.red, blurRadius: 20)])),
+                  ),
                 ),
                 Center(child: Text(r.breakdown)),
                 if (r.natural == 20)

@@ -1,0 +1,86 @@
+// Screenshot tests: render the main screens to PNG files so they can be
+// checked without a Windows PC. Run with:
+//   flutter test --update-goldens test/screens_test.dart
+// The images land in test/goldens/.
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mead_hall/character.dart';
+import 'package:mead_hall/content.dart';
+import 'package:mead_hall/screens/builder_screen.dart';
+import 'package:mead_hall/screens/dashboard_screen.dart';
+import 'package:mead_hall/screens/dm/dm_screen.dart';
+import 'package:mead_hall/screens/home_screen.dart';
+import 'package:mead_hall/storage.dart';
+import 'package:mead_hall/theme.dart';
+
+Future<void> _loadFont(String family, List<String> paths) async {
+  final loader = FontLoader(family);
+  var any = false;
+  for (final p in paths) {
+    final f = File(p);
+    if (f.existsSync()) {
+      loader.addFont(Future.value(ByteData.view(f.readAsBytesSync().buffer)));
+      any = true;
+    }
+  }
+  if (any) await loader.load();
+}
+
+Widget _app(Widget home) => MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: buildTheme(),
+      home: home,
+    );
+
+Character _wizard() => Character(
+      name: 'Elowen',
+      rules: '2024',
+      speciesId: 'elf',
+      subraceId: 'elven-lineage-high-elf',
+      classId: 'wizard',
+      level: 5,
+      backgroundId: 'sage',
+      backgroundBonus: {'int': 2, 'con': 1},
+      baseScores: {'str': 8, 'dex': 14, 'con': 13, 'int': 15, 'wis': 12, 'cha': 10},
+      classSkills: ['investigation', 'insight'],
+      cantrips: ['fire-bolt', 'light', 'mage-hand'],
+      spells: ['magic-missile', 'shield', 'fireball', 'misty-step'],
+      weaponIds: ['quarterstaff', 'dagger'],
+      asi: {'4': AsiChoice(kind: 'asi', bonus: {'int': 2})},
+    );
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUpAll(() async {
+    final root = Platform.environment['FLUTTER_ROOT'] ?? '';
+    final mat = '$root/bin/cache/artifacts/material_fonts';
+    await _loadFont('Roboto', ['$mat/Roboto-Regular.ttf', '$mat/Roboto-Medium.ttf', '$mat/Roboto-Bold.ttf']);
+    await _loadFont('MaterialIcons', ['$mat/MaterialIcons-Regular.otf']);
+    await _loadFont('Cinzel', ['assets/fonts/Cinzel.ttf']);
+    await _loadFont('CinzelDecorative', ['assets/fonts/CinzelDecorative-Bold.ttf']);
+    await Content.load();
+    final tmp = Directory.systemTemp.createTempSync('meadhall');
+    Storage.overrideDir = tmp;
+    await Storage.save(_wizard());
+  });
+
+  Future<void> shot(WidgetTester tester, Widget w, String name) async {
+    tester.view.physicalSize = const Size(1600, 1000);
+    tester.view.devicePixelRatio = 1;
+    await tester.runAsync(() async {
+      await tester.pumpWidget(_app(w));
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    });
+    await tester.pump(const Duration(milliseconds: 500));
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/$name.png'));
+  }
+
+  testWidgets('home', (t) => shot(t, const HomeScreen(), 'home'));
+  testWidgets('builder', (t) => shot(t, BuilderScreen(existing: _wizard()), 'builder'));
+  testWidgets('dashboard', (t) => shot(t, DashboardScreen(character: _wizard()), 'dashboard'));
+  testWidgets('dm', (t) => shot(t, const DmScreen(), 'dm'));
+}

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../dice.dart';
+import '../widgets/game.dart';
 import '../widgets/roll_dialog.dart';
 import '../widgets/roll_log.dart';
 
@@ -40,8 +41,8 @@ class _DiceScreenState extends State<DiceScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Dice Roller')),
+    return GameScaffold(
+      title: 'Dice Roller',
       body: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -57,7 +58,15 @@ class _DiceScreenState extends State<DiceScreen> {
                   runSpacing: 8,
                   children: [
                     for (final s in [4, 6, 8, 10, 12, 20, 100])
-                      ActionChip(label: Text('d$s'), onPressed: () => _add('1d$s')),
+                      SizedBox(
+                        width: 72,
+                        height: 72,
+                        child: OutlinedButton(
+                          style: OutlinedButton.styleFrom(padding: EdgeInsets.zero),
+                          onPressed: () => _add('1d$s'),
+                          child: Text('d$s', style: const TextStyle(fontSize: 18)),
+                        ),
+                      ),
                     ActionChip(label: const Text('+1'), onPressed: () => _add('1')),
                     ActionChip(
                         avatar: const Icon(Icons.clear, size: 18),

@@ -1,52 +1,79 @@
 import 'dart:math';
 
-/// A saved character. Everything the player chose, plus play state
-/// (current HP, uses spent, conditions). Calculated values live in rules.dart.
+/// A choice made at an Ability Score Improvement level.
+class AsiChoice {
+  String kind; // 'asi' or 'feat'
+  Map<String, int> bonus; // e.g. {'str': 2} or {'str': 1, 'con': 1}
+  String? featId;
+  AsiChoice({this.kind = 'asi', Map<String, int>? bonus, this.featId}) : bonus = bonus ?? {};
+
+  Map<String, dynamic> toJson() => {'kind': kind, 'bonus': bonus, 'featId': featId};
+  factory AsiChoice.fromJson(Map<String, dynamic> j) => AsiChoice(
+        kind: (j['kind'] as String?) ?? 'asi',
+        bonus: (j['bonus'] as Map<String, dynamic>? ?? {})
+            .map((k, v) => MapEntry(k, (v as num).toInt())),
+        featId: j['featId'] as String?,
+      );
+}
+
+/// A saved character: everything the player chose, plus play state.
+/// Calculated values live in rules.dart.
 class Character {
   String id;
   String name;
   String rules; // '2014' or '2024'
   String? speciesId;
+  String? subraceId;
   String? classId;
   String? subclassId;
   String? backgroundId;
   int level;
 
-  /// Scores before species/background bonuses.
   Map<String, int> baseScores;
   String abilityMethod; // 'standard', 'pointbuy', 'manual'
+  Map<String, int> backgroundBonus; // 2024
+  List<String> speciesAbilityPicks; // e.g. Half-Elf +1 picks
 
-  /// 2024 rules: ability bonuses picked from the background (+2/+1 or +1/+1/+1).
-  Map<String, int> backgroundBonus;
-
-  List<String> classSkills; // picked from the class list
-  List<String> speciesSkills; // 2024 Human: Skillful
+  List<String> classSkills;
+  List<String> speciesSkills;
+  List<String> expertise;
   String? fightingStyleId;
-  String? originFeatId; // 2024 Human: Versatile
-  List<String> masteries; // 2024: weapon ids with mastery
+  String? originFeatId;
+  List<String> masteries;
+  Map<String, AsiChoice> asi; // level (as string) -> choice
+
+  List<String> cantrips;
+  List<String> spells;
 
   String armorId;
   bool shield;
   List<String> weaponIds;
+  String inventory;
+  int gold;
 
   // Play state
   int? hpCurrent;
   int hpTemp;
-  int secondWindUsed;
-  int actionSurgeUsed;
+  Map<String, int> resourcesUsed;
+  List<int> slotsUsed;
   bool heroicInspiration;
+  bool raging;
   List<String> conditions;
+  int deathSuccesses;
+  int deathFailures;
   String notes;
 
   // Preferences
   bool beginnerMode;
   String diceMode; // 'app' or 'real'
+  Map<String, bool> sharing;
 
   Character({
     String? id,
     this.name = '',
     this.rules = '2014',
     this.speciesId,
+    this.subraceId,
     this.classId,
     this.subclassId,
     this.backgroundId,
@@ -54,32 +81,62 @@ class Character {
     Map<String, int>? baseScores,
     this.abilityMethod = 'standard',
     Map<String, int>? backgroundBonus,
+    List<String>? speciesAbilityPicks,
     List<String>? classSkills,
     List<String>? speciesSkills,
+    List<String>? expertise,
     this.fightingStyleId,
     this.originFeatId,
     List<String>? masteries,
+    Map<String, AsiChoice>? asi,
+    List<String>? cantrips,
+    List<String>? spells,
     this.armorId = 'none',
     this.shield = false,
     List<String>? weaponIds,
+    this.inventory = '',
+    this.gold = 0,
     this.hpCurrent,
     this.hpTemp = 0,
-    this.secondWindUsed = 0,
-    this.actionSurgeUsed = 0,
+    Map<String, int>? resourcesUsed,
+    List<int>? slotsUsed,
     this.heroicInspiration = false,
+    this.raging = false,
     List<String>? conditions,
+    this.deathSuccesses = 0,
+    this.deathFailures = 0,
     this.notes = '',
     this.beginnerMode = true,
     this.diceMode = 'app',
+    Map<String, bool>? sharing,
   })  : id = id ?? _newId(),
-        baseScores = baseScores ??
-            {'str': 8, 'dex': 8, 'con': 8, 'int': 8, 'wis': 8, 'cha': 8},
+        baseScores = baseScores ?? {'str': 15, 'dex': 14, 'con': 13, 'int': 12, 'wis': 10, 'cha': 8},
         backgroundBonus = backgroundBonus ?? {},
+        speciesAbilityPicks = speciesAbilityPicks ?? [],
         classSkills = classSkills ?? [],
         speciesSkills = speciesSkills ?? [],
+        expertise = expertise ?? [],
         masteries = masteries ?? [],
+        asi = asi ?? {},
+        cantrips = cantrips ?? [],
+        spells = spells ?? [],
         weaponIds = weaponIds ?? [],
-        conditions = conditions ?? [];
+        resourcesUsed = resourcesUsed ?? {},
+        slotsUsed = slotsUsed ?? List.filled(9, 0),
+        conditions = conditions ?? [],
+        sharing = sharing ?? defaultSharing();
+
+  static Map<String, bool> defaultSharing() => {
+        'ac': true,
+        'hpExact': false,
+        'hpStatus': true,
+        'conditions': true,
+        'spells': true,
+        'slots': false,
+        'inventory': false,
+        'gold': false,
+        'notes': false,
+      };
 
   static String _newId() {
     final r = Random();
@@ -87,10 +144,12 @@ class Character {
   }
 
   Map<String, dynamic> toJson() => {
+        'version': 2,
         'id': id,
         'name': name,
         'rules': rules,
         'speciesId': speciesId,
+        'subraceId': subraceId,
         'classId': classId,
         'subclassId': subclassId,
         'backgroundId': backgroundId,
@@ -98,60 +157,92 @@ class Character {
         'baseScores': baseScores,
         'abilityMethod': abilityMethod,
         'backgroundBonus': backgroundBonus,
+        'speciesAbilityPicks': speciesAbilityPicks,
         'classSkills': classSkills,
         'speciesSkills': speciesSkills,
+        'expertise': expertise,
         'fightingStyleId': fightingStyleId,
         'originFeatId': originFeatId,
         'masteries': masteries,
+        'asi': asi.map((k, v) => MapEntry(k, v.toJson())),
+        'cantrips': cantrips,
+        'spells': spells,
         'armorId': armorId,
         'shield': shield,
         'weaponIds': weaponIds,
+        'inventory': inventory,
+        'gold': gold,
         'hpCurrent': hpCurrent,
         'hpTemp': hpTemp,
-        'secondWindUsed': secondWindUsed,
-        'actionSurgeUsed': actionSurgeUsed,
+        'resourcesUsed': resourcesUsed,
+        'slotsUsed': slotsUsed,
         'heroicInspiration': heroicInspiration,
+        'raging': raging,
         'conditions': conditions,
+        'deathSuccesses': deathSuccesses,
+        'deathFailures': deathFailures,
         'notes': notes,
         'beginnerMode': beginnerMode,
         'diceMode': diceMode,
+        'sharing': sharing,
       };
 
   static Map<String, int> _intMap(dynamic v) => v == null
       ? <String, int>{}
-      : (v as Map<String, dynamic>).map((k, val) => MapEntry(k, val as int));
+      : (v as Map<String, dynamic>).map((k, val) => MapEntry(k, (val as num).toInt()));
 
   static List<String> _list(dynamic v) =>
       v == null ? <String>[] : (v as List).map((e) => e as String).toList();
 
-  factory Character.fromJson(Map<String, dynamic> j) => Character(
-        id: j['id'] as String?,
-        name: (j['name'] as String?) ?? '',
-        rules: (j['rules'] as String?) ?? '2014',
-        speciesId: j['speciesId'] as String?,
-        classId: j['classId'] as String?,
-        subclassId: j['subclassId'] as String?,
-        backgroundId: j['backgroundId'] as String?,
-        level: (j['level'] as int?) ?? 1,
-        baseScores: _intMap(j['baseScores']),
-        abilityMethod: (j['abilityMethod'] as String?) ?? 'standard',
-        backgroundBonus: _intMap(j['backgroundBonus']),
-        classSkills: _list(j['classSkills']),
-        speciesSkills: _list(j['speciesSkills']),
-        fightingStyleId: j['fightingStyleId'] as String?,
-        originFeatId: j['originFeatId'] as String?,
-        masteries: _list(j['masteries']),
-        armorId: (j['armorId'] as String?) ?? 'none',
-        shield: (j['shield'] as bool?) ?? false,
-        weaponIds: _list(j['weaponIds']),
-        hpCurrent: j['hpCurrent'] as int?,
-        hpTemp: (j['hpTemp'] as int?) ?? 0,
-        secondWindUsed: (j['secondWindUsed'] as int?) ?? 0,
-        actionSurgeUsed: (j['actionSurgeUsed'] as int?) ?? 0,
-        heroicInspiration: (j['heroicInspiration'] as bool?) ?? false,
-        conditions: _list(j['conditions']),
-        notes: (j['notes'] as String?) ?? '',
-        beginnerMode: (j['beginnerMode'] as bool?) ?? true,
-        diceMode: (j['diceMode'] as String?) ?? 'app',
-      );
+  factory Character.fromJson(Map<String, dynamic> j) {
+    // Version 1 files (first test build) used ids like "human-2014".
+    String? fix(String? id) =>
+        id?.replaceAll(RegExp(r'-(2014|2024)$'), '');
+    final slots = (j['slotsUsed'] as List?)?.map((e) => (e as num).toInt()).toList();
+    return Character(
+      id: j['id'] as String?,
+      name: (j['name'] as String?) ?? '',
+      rules: (j['rules'] as String?) ?? '2014',
+      speciesId: fix(j['speciesId'] as String?),
+      subraceId: j['subraceId'] as String?,
+      classId: fix(j['classId'] as String?),
+      subclassId: fix(j['subclassId'] as String?),
+      backgroundId: fix(j['backgroundId'] as String?),
+      level: (j['level'] as num?)?.toInt() ?? 1,
+      baseScores: j['baseScores'] == null ? null : _intMap(j['baseScores']),
+      abilityMethod: (j['abilityMethod'] as String?) ?? 'standard',
+      backgroundBonus: _intMap(j['backgroundBonus']),
+      speciesAbilityPicks: _list(j['speciesAbilityPicks']),
+      classSkills: _list(j['classSkills']),
+      speciesSkills: _list(j['speciesSkills']),
+      expertise: _list(j['expertise']),
+      fightingStyleId: j['fightingStyleId'] as String?,
+      originFeatId: j['originFeatId'] as String?,
+      masteries: _list(j['masteries']),
+      asi: (j['asi'] as Map<String, dynamic>? ?? {})
+          .map((k, v) => MapEntry(k, AsiChoice.fromJson(v as Map<String, dynamic>))),
+      cantrips: _list(j['cantrips']),
+      spells: _list(j['spells']),
+      armorId: (j['armorId'] as String?) ?? 'none',
+      shield: (j['shield'] as bool?) ?? false,
+      weaponIds: _list(j['weaponIds']),
+      inventory: (j['inventory'] as String?) ?? '',
+      gold: (j['gold'] as num?)?.toInt() ?? 0,
+      hpCurrent: (j['hpCurrent'] as num?)?.toInt(),
+      hpTemp: (j['hpTemp'] as num?)?.toInt() ?? 0,
+      resourcesUsed: _intMap(j['resourcesUsed']),
+      slotsUsed: slots != null && slots.length == 9 ? slots : null,
+      heroicInspiration: (j['heroicInspiration'] as bool?) ?? false,
+      raging: (j['raging'] as bool?) ?? false,
+      conditions: _list(j['conditions']),
+      deathSuccesses: (j['deathSuccesses'] as num?)?.toInt() ?? 0,
+      deathFailures: (j['deathFailures'] as num?)?.toInt() ?? 0,
+      notes: (j['notes'] as String?) ?? '',
+      beginnerMode: (j['beginnerMode'] as bool?) ?? true,
+      diceMode: (j['diceMode'] as String?) ?? 'app',
+      sharing: j['sharing'] == null
+          ? null
+          : (j['sharing'] as Map<String, dynamic>).map((k, v) => MapEntry(k, v as bool)),
+    );
+  }
 }

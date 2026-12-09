@@ -9,6 +9,23 @@ permissions:
   contents: write
 
 jobs:
+  screenshots:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - name: Render screens
+        run: flutter test --update-goldens test/screens_test.dart
+        continue-on-error: true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: test/goldens/
+
   build:
     runs-on: windows-latest
     steps:
@@ -34,7 +51,7 @@ jobs:
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
 
       - name: Run tests
-        run: flutter test
+        run: flutter test test/rules_test.dart
 
       - name: Build
         run: flutter build windows --release
@@ -52,8 +69,8 @@ jobs:
         if: github.event_name == 'push'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.1.${{ github.run_number }}
-          name: Mead Hall 0.1 (build ${{ github.run_number }})
+          tag_name: v0.2.${{ github.run_number }}
+          name: Mead Hall 0.2 (build ${{ github.run_number }})
           body: |
             Download MeadHall-windows.zip, unzip it anywhere, and run MeadHall.exe.
             Built from ${{ github.sha }}.

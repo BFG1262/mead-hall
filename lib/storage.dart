@@ -7,8 +7,13 @@ import 'character.dart';
 
 /// Saves each character as its own JSON file on this PC.
 class Storage {
+  /// Used by tests instead of the real app folder.
+  static Directory? overrideDir;
+
+  static Future<Directory> base() async => overrideDir ?? await getApplicationSupportDirectory();
+
   static Future<Directory> _dir() async {
-    final base = await getApplicationSupportDirectory();
+    final base = await Storage.base();
     final dir = Directory('${base.path}${Platform.pathSeparator}characters');
     if (!await dir.exists()) await dir.create(recursive: true);
     return dir;
@@ -45,5 +50,29 @@ class Storage {
   static Future<void> delete(Character c) async {
     final f = await _file(c.id);
     if (await f.exists()) await f.delete();
+  }
+}
+
+/// The DM's campaign: party, encounter and notes, saved as one file.
+class CampaignStorage {
+  static Future<File> _file() async {
+    final dir = await Storage.base();
+    if (!await dir.exists()) await dir.create(recursive: true);
+    return File('${dir.path}${Platform.pathSeparator}campaign.json');
+  }
+
+  static Future<Map<String, dynamic>> load() async {
+    try {
+      final f = await _file();
+      if (!await f.exists()) return {};
+      return jsonDecode(await f.readAsString()) as Map<String, dynamic>;
+    } catch (_) {
+      return {};
+    }
+  }
+
+  static Future<void> save(Map<String, dynamic> data) async {
+    final f = await _file();
+    await f.writeAsString(const JsonEncoder.withIndent('  ').convert(data));
   }
 }

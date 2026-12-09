@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'content.dart';
 import 'screens/home_screen.dart';
+import 'theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -14,17 +15,10 @@ class MeadHallApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = ColorScheme.fromSeed(
-      seedColor: const Color(0xFFC8922E), // mead gold
-      brightness: Brightness.dark,
-    );
     return MaterialApp(
       title: 'Mead Hall',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorScheme: scheme,
-        useMaterial3: true,
-      ),
+      theme: buildTheme(),
       home: const HomeScreen(),
     );
   }
