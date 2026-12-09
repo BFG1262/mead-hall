@@ -3,6 +3,7 @@ import 'package:mead_hall/character.dart';
 import 'package:mead_hall/content.dart';
 import 'package:mead_hall/dice.dart';
 import 'package:mead_hall/rules.dart';
+import 'package:mead_hall/updater.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -124,6 +125,13 @@ void main() {
     final c = Character(rules: '2024', classId: 'wizard', level: 9, speciesId: 'elf');
     final s = Sheet(c);
     expect(s.spellDamage(s.content.spellById('fireball')!, 4), '9d6');
+  });
+
+  test('update version comparison', () {
+    expect(compareVersions('v0.3.10', '0.3.9'), greaterThan(0));
+    expect(compareVersions('0.3.9', '0.3.9'), 0);
+    expect(compareVersions('v0.4.1', '0.3.20'), greaterThan(0));
+    expect(compareVersions('0.3.8', '0.3.9'), lessThan(0));
   });
 
   test('old v0.1 character files still load', () {

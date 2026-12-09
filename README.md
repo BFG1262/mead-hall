@@ -22,7 +22,7 @@ A portable `MeadHall-windows.zip` is also attached to each release (no auto-upda
 
 ## Where your characters are saved
 
-Each character is a JSON file in `%APPDATA%\za.co.runitek\mead_hall\characters` on your PC.
+Each character is a JSON file in `%APPDATA%\Runitek\Mead Hall\characters` on your PC, and the DM's campaign is `campaign.json` in `%APPDATA%\Runitek\Mead Hall`.
 
 ## Content and licence
 
