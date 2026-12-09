@@ -503,7 +503,7 @@ pw.Widget _spellPage(Sheet s, _Fonts f) {
   ];
   final cols = [
     for (final col in layout)
-      [for (final l in col) pw.Expanded(child: _spellBlock(s, f, l, groups[l] ?? [], col.length == 3 ? 12 : 8))],
+      [for (final l in col) pw.Expanded(child: _spellBlock(s, f, l, groups[l] ?? [], col.length == 3 ? 16 : 11))],
   ];
   return pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
     pw.Row(children: [
@@ -579,6 +579,7 @@ pw.Widget _spellBlock(Sheet s, _Fonts f, int level, List<Spell> list, int lines)
             decoration: const pw.BoxDecoration(border: pw.Border(bottom: pw.BorderSide(color: PdfColors.grey400, width: 0.4))),
           ),
       ]),
+      fill: true,
     ),
   );
 }
