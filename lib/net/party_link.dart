@@ -88,6 +88,9 @@ class PartyHost {
   String sessionName;
   final players = <String, RemotePlayer>{};
   final changes = ValueNotifier<int>(0);
+
+  /// Called for every roll a player sends (the DM screen uses it to fill in initiative).
+  void Function(RollResult roll)? onPlayerRoll;
   int get port => _server?.port ?? 0;
   bool get running => _server != null;
 
@@ -170,6 +173,7 @@ class PartyHost {
           case 'roll':
             final r = rollFromJson(msg['roll'] as Map<String, dynamic>);
             addRemoteRoll(r);
+            onPlayerRoll?.call(r);
         }
       } catch (_) {}
     }, onDone: () {

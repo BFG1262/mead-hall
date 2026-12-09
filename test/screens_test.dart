@@ -66,6 +66,19 @@ void main() {
     final tmp = Directory.systemTemp.createTempSync('meadhall');
     Storage.overrideDir = tmp;
     await Storage.save(_wizard());
+    final w = _wizard();
+    await CampaignStorage.save({
+      'name': 'Test',
+      'rules': '2024',
+      'partyIds': [w.id],
+      'round': 2,
+      'turn': 1,
+      'combatants': [
+        {'name': 'Elowen', 'kind': 'pc', 'characterId': w.id, 'initiative': 18, 'hp': 20, 'maxHp': 32, 'ac': 12},
+        {'name': 'Goblin Warrior 1', 'kind': 'monster', 'monsterId': 'goblin-warrior', 'initiative': 14, 'hp': 4, 'maxHp': 10, 'ac': 15, 'conditions': ['Prone']},
+        {'name': 'Goblin Warrior 2', 'kind': 'monster', 'monsterId': 'goblin-warrior', 'initiative': 9, 'hp': 10, 'maxHp': 10, 'ac': 15},
+      ],
+    });
   });
 
   Future<void> shot(WidgetTester tester, Widget w, String name, {String? tap, String? tap2}) async {
@@ -93,5 +106,6 @@ void main() {
   testWidgets('builder-class', (t) => shot(t, BuilderScreen(existing: _wizard()), 'builder-class', tap: 'CLASS'));
   testWidgets('builder-spells', (t) => shot(t, BuilderScreen(existing: _wizard()), 'builder-spells', tap: 'SPELLS'));
   testWidgets('dashboard-spells', (t) => shot(t, DashboardScreen(character: _wizard()), 'dashboard-spells', tap: 'SPELLS'));
+  testWidgets('dm-initiative', (t) => shot(t, const DmScreen(), 'dm-initiative', tap: 'INITIATIVE'));
   testWidgets('dm-monsters', (t) => shot(t, const DmScreen(), 'dm-monsters', tap: 'MONSTERS'));
 }

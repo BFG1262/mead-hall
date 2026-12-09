@@ -37,6 +37,7 @@ class _DmScreenState extends State<DmScreen> {
     super.initState();
     _load();
     host?.changes.addListener(_hostChanged);
+    host?.onPlayerRoll = _playerRolled;
     localAddresses().then((a) {
       if (mounted) setState(() => addresses = a);
     });
@@ -61,6 +62,7 @@ class _DmScreenState extends State<DmScreen> {
       return;
     }
     h.changes.addListener(_hostChanged);
+    h.onPlayerRoll = _playerRolled;
     setState(() {});
     _snack('Hosting on port ${h.port}. Players can now join from their dashboard (Wi-Fi button).');
   }
@@ -71,6 +73,22 @@ class _DmScreenState extends State<DmScreen> {
     h.changes.removeListener(_hostChanged);
     await h.stop();
     setState(() {});
+  }
+
+  /// A player's initiative roll goes straight into the tracker.
+  void _playerRolled(RollResult r) {
+    final camp = campaign;
+    if (camp == null || !r.label.endsWith(': Initiative')) return;
+    final name = r.label.substring(0, r.label.length - ': Initiative'.length);
+    for (final c in camp.combatants) {
+      if (c.kind == 'pc' && c.name == name) {
+        _update(() {
+          c.initiative = r.total;
+          if (camp.round == 0) camp.sortInitiative();
+        });
+        _snack('$name rolled ${r.total} for initiative.');
+      }
+    }
   }
 
   bool _isRemote(Character ch) => host?.players.containsKey(ch.id) ?? false;
