@@ -599,7 +599,7 @@ class AuroraConverter {
 
   Armor? _armor(AuroraElement e) {
     final kind = (e.setters['armor'] ?? '').toLowerCase();
-    final ac = int.tryParse(e.setters['armorClass'] ?? '');
+    final ac = int.tryParse(RegExp(r'^\s*(\d+)').firstMatch(e.setters['armorClass'] ?? '')?.group(1) ?? '');
     if (ac == null || !(kind == 'light' || kind == 'medium' || kind == 'heavy')) return null;
     return Armor(
       'pk-${e.id.toLowerCase()}',
