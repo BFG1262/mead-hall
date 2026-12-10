@@ -544,7 +544,10 @@ pw.Widget _detailsPage(Sheet s, _Fonts f) {
   String first(String text) {
     final t = _t(text).replaceAll('\n', ' ').trim();
     final dot = t.indexOf('. ');
-    return _cut(dot > 0 ? t.substring(0, dot + 1) : t, 110);
+    final sentence = dot > 0 ? t.substring(0, dot + 1) : t;
+    // Too short or just an intro ("You gain the following benefits.")? Use more of the text.
+    if (sentence.length < 45 || sentence.contains('following')) return _cut(t, 150);
+    return _cut(sentence, 150);
   }
 
   final extras = <(String, String)>[
@@ -671,7 +674,7 @@ pw.Widget _spellPage(Sheet s, _Fonts f) {
     [3, 4, 5],
     [6, 7, 8, 9],
   ];
-  const linesFor = {0: 10, 1: 14, 2: 14, 3: 14, 4: 14, 5: 11, 6: 11, 7: 11, 8: 9, 9: 9};
+  const linesFor = {0: 11, 1: 17, 2: 17, 3: 16, 4: 16, 5: 12, 6: 12, 7: 12, 8: 9, 9: 9};
   pw.Widget headerStat(String label, String value) => pw.Expanded(
         child: pw.Column(children: [
           pw.Text(_t(value), style: pw.TextStyle(font: f.bold, fontSize: 15)),
