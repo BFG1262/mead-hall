@@ -100,8 +100,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Future<void> _join() async {
-    final cl = await showJoinDialog(context, c);
-    if (cl == null || !mounted) return;
+    final res = await showJoinDialog(context, c);
+    if (res == null || !mounted) return;
+    final cl = res.client;
     _listen(cl);
     setState(() {});
     _snack('Joined ${cl.sessionName}. The DM can now see ${c.name}.');
@@ -199,6 +200,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ),
         );
         if (go == true) await _roll(label, _d20(mod));
+      case 'kicked':
+        _snack('The DM took ${c.name} back. You are no longer in the game.');
+        setState(() {});
       case 'disconnected':
         _snack('Lost the connection to the DM.');
         setState(() {});

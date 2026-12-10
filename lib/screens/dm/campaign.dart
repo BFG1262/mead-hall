@@ -315,6 +315,21 @@ class Campaign {
   /// Treasure buttons in adventure pages already pressed ("pageId:line").
   List<String> claimed;
 
+  /// Every hero who has played in this campaign: id -> "Name, level 10 Dwarf Fighter".
+  Map<String, String> roster;
+
+  /// Heroes who were killed off: id -> how they died. Revive takes them out again.
+  Map<String, String> fallen;
+
+  /// Side quest rewards waiting for a hero whose player wasn't here: id -> {gold, xp, items, story}.
+  Map<String, Map<String, dynamic>> pending;
+
+  /// Heroes who have been at the table this session.
+  List<String> present;
+
+  /// When the last session was ended (for the "previously on" recap).
+  String? lastEnded;
+
   Campaign({
     this.name = 'My campaign',
     this.rules = '2014',
@@ -335,8 +350,17 @@ class Campaign {
     List<String>? lootItems,
     this.lootXp = 0,
     List<String>? claimed,
+    Map<String, String>? roster,
+    Map<String, String>? fallen,
+    Map<String, Map<String, dynamic>>? pending,
+    List<String>? present,
+    this.lastEnded,
   })  : partyIds = partyIds ?? [],
         claimed = claimed ?? [],
+        roster = roster ?? {},
+        fallen = fallen ?? {},
+        pending = pending ?? {},
+        present = present ?? [],
         combatants = combatants ?? [],
         encounters = encounters ?? [],
         log = log ?? [],
@@ -366,6 +390,11 @@ class Campaign {
         'lootItems': lootItems,
         'lootXp': lootXp,
         'claimed': claimed,
+        'roster': roster,
+        'fallen': fallen,
+        'pending': pending,
+        'present': present,
+        'lastEnded': lastEnded,
       };
 
   factory Campaign.fromJson(Map<String, dynamic> j) => Campaign(
@@ -390,6 +419,11 @@ class Campaign {
         lootItems: (j['lootItems'] as List?)?.map((e) => e.toString()).toList(),
         lootXp: (j['lootXp'] as num?)?.toInt() ?? 0,
         claimed: (j['claimed'] as List?)?.map((e) => e.toString()).toList(),
+        roster: (j['roster'] as Map<String, dynamic>?)?.map((k, v) => MapEntry(k, v.toString())),
+        fallen: (j['fallen'] as Map<String, dynamic>?)?.map((k, v) => MapEntry(k, v.toString())),
+        pending: (j['pending'] as Map<String, dynamic>?)?.map((k, v) => MapEntry(k, Map<String, dynamic>.from(v as Map))),
+        present: (j['present'] as List?)?.map((e) => e.toString()).toList(),
+        lastEnded: j['lastEnded'] as String?,
       );
 
   static List<T> _list<T>(dynamic v, T Function(Map<String, dynamic>) f) =>

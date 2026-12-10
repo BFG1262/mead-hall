@@ -81,7 +81,7 @@ class _LootPanelState extends State<LootPanel> {
       await giveLoot(ch, xp: each);
     }
     widget.update(() {
-      camp.addLog('xp', 'Awarded ${camp.lootXp} XP: $each each.');
+      camp.addLog('xp', 'Awarded ${camp.lootXp} XP: $each each.', amount: each);
       camp.lootXp = 0;
       version++;
     });

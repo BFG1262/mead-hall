@@ -26,6 +26,7 @@ import 'loot_panel.dart';
 import 'maps_tab.dart';
 import 'monster_actions.dart';
 import 'monster_view.dart';
+import 'session_tools.dart';
 import 'tables_tab.dart';
 
 /// DM mode: party overview, initiative tracker, monsters and notes.
@@ -54,10 +55,9 @@ class _DmScreenState extends State<DmScreen> with SingleTickerProviderStateMixin
   @override
   void initState() {
     super.initState();
-    _load();
-    host?.changes.addListener(_hostChanged);
-    host?.onPlayerRoll = _playerRolled;
-    host?.onPlayerMove = _playerMoved;
+    _load(showRecap: true);
+    final h = host;
+    if (h != null) _wireHost(h);
     localAddresses().then((a) {
       if (mounted) setState(() => addresses = a);
     });
@@ -71,6 +71,89 @@ class _DmScreenState extends State<DmScreen> with SingleTickerProviderStateMixin
   }
 
   int _knownPlayers = 0;
+
+  void _wireHost(PartyHost h) {
+    h.changes.removeListener(_hostChanged);
+    h.changes.addListener(_hostChanged);
+    h.onPlayerRoll = _playerRolled;
+    h.onPlayerMove = _playerMoved;
+    h.onPlayerJoined = _playerJoined;
+    h.onPlayerLeft = _playerLeft;
+    h.onPlayerMessage = _playerMessage;
+    h.lobbyHeroes = () => [
+          for (final c in characters)
+            if ((campaign?.partyIds.contains(c.id) ?? false) && !(campaign?.fallen.containsKey(c.id) ?? false)) c,
+        ];
+  }
+
+  String _rosterLine(Character c) {
+    final s = Sheet(c);
+    return '${c.name}, level ${c.level} ${s.speciesName} ${s.classLabel}';
+  }
+
+  /// A player joined: they take over the DM's copy of that hero (same hero or same name).
+  void _playerJoined(Character ch) {
+    final camp = campaign;
+    if (camp == null) return;
+    _update(() {
+      camp.roster[ch.id] = _rosterLine(ch);
+      if (!camp.present.contains(ch.id)) camp.present.add(ch.id);
+      // A copy on this PC with the same name but another id (imported earlier): point everything at the player.
+      final twin = characters
+          .where((c) => c.id != ch.id && c.name.trim().toLowerCase() == ch.name.trim().toLowerCase())
+          .firstOrNull;
+      if (twin != null) {
+        for (final cb in camp.combatants) {
+          if (cb.characterId == twin.id) cb.characterId = ch.id;
+        }
+        for (final m in camp.battleMaps) {
+          for (final t in m.tokens) {
+            if (t.characterId == twin.id) t.characterId = ch.id;
+          }
+        }
+        camp.partyIds.remove(twin.id);
+        camp.roster.remove(twin.id);
+      }
+      for (final cb in camp.combatants) {
+        if (cb.characterId == ch.id) cb.name = ch.name;
+      }
+      camp.addLog('note', '${ch.name} joined the game.');
+    });
+    // Side quest rewards that were waiting for this hero.
+    final p = camp.pending.remove(ch.id);
+    if (p != null) {
+      Future<void>.delayed(const Duration(milliseconds: 500), () {
+        host?.sendTo(ch.id, {
+          'type': 'loot',
+          'gold': p['gold'] ?? 0,
+          'items': p['items'] ?? [],
+          'xp': p['xp'] ?? 0,
+          'levels': 0,
+        });
+        final story = '${p['story'] ?? ''}'.trim();
+        if (story.isNotEmpty) host?.handout('While you were away...\n\n$story', to: ch.id);
+      });
+      _save();
+      _snack('${ch.name} was sent their side quest rewards.');
+    } else {
+      _snack('${ch.name} joined.');
+    }
+  }
+
+  /// A player left (or was kicked): the hero falls back to the copy on this PC, as it was when they left.
+  Future<void> _playerLeft(Character ch) async {
+    final i = characters.indexWhere((c) => c.id == ch.id);
+    if (i >= 0) {
+      await Storage.save(ch);
+      if (!mounted) return;
+      setState(() => characters[i] = ch);
+    }
+    campaign?.addLog('note', '${ch.name} left the game.');
+    _save();
+  }
+
+  /// Placeholder for messages added by later features.
+  void _playerMessage(String characterId, Map<String, dynamic> msg) {}
 
   void _hostChanged() {
     if (mounted) setState(() {});
@@ -155,9 +238,7 @@ class _DmScreenState extends State<DmScreen> with SingleTickerProviderStateMixin
       _snack('Couldn\'t start hosting: $e');
       return;
     }
-    h.changes.addListener(_hostChanged);
-    h.onPlayerRoll = _playerRolled;
-    h.onPlayerMove = _playerMoved;
+    _wireHost(h);
     setState(() {});
     _snack('Hosting on port ${h.port}. Players can now join from their dashboard (Wi-Fi button).');
   }
@@ -248,7 +329,7 @@ class _DmScreenState extends State<DmScreen> with SingleTickerProviderStateMixin
     _snack('Handout sent.');
   }
 
-  Future<void> _load() async {
+  Future<void> _load({bool showRecap = false}) async {
     final data = await CampaignStorage.load();
     final chars = await Storage.loadAll();
     if (!mounted) return;
@@ -256,6 +337,216 @@ class _DmScreenState extends State<DmScreen> with SingleTickerProviderStateMixin
       campaign = Campaign.fromJson(data);
       characters = chars;
     });
+    final camp = campaign!;
+    // Ticked heroes belong to the roster too.
+    var changed = false;
+    for (final c in chars) {
+      if (camp.partyIds.contains(c.id) && !camp.roster.containsKey(c.id)) {
+        camp.roster[c.id] = _rosterLine(c);
+        changed = true;
+      }
+    }
+    if (changed) _save();
+    if (showRecap && lastSessionPage(camp) != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _showRecap();
+      });
+    }
+  }
+
+  // ---------- Sessions ----------
+
+  Future<void> _showRecap() async {
+    final camp = campaign!;
+    await showRecapDialog(
+      context,
+      camp,
+      onSend: host == null
+          ? null
+          : (text) {
+              host!.handout(text);
+              _snack('Recap sent to everyone who has joined.');
+            },
+      onTv: (text) async {
+        await writePlayerView(text: text);
+        if (mounted) await openPlayerWindow(context);
+      },
+    );
+  }
+
+  /// Ends the session: snapshot, a session page with a recap, side quests, next session.
+  Future<void> _endSession() async {
+    final camp = campaign!;
+    final here = {for (final c in party) c.id};
+    final res = await showDialog<EndSessionResult>(
+      context: context,
+      builder: (_) => EndSessionDialog(camp: camp, here: here),
+    );
+    if (res == null || !mounted) return;
+    await saveSnapshot(camp, 'before end of session ${camp.session}');
+    final n = camp.session;
+    final now = DateTime.now();
+    final date = '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+    String nameOf(String id) => camp.roster[id]?.split(',').first ?? id;
+    final b = StringBuffer();
+    if (res.present.isNotEmpty) b.writeln('## At the table\n${res.present.map(nameOf).join(', ')}\n');
+    if (res.notes.isNotEmpty) b.writeln('## What happened\n${res.notes}\n');
+    b.writeln('## Recap from the log');
+    for (final line in sessionRecap(camp, n).split('\n').skip(1)) {
+      b.writeln(line);
+    }
+    if (res.sideQuests.isNotEmpty) {
+      b.writeln('\n## Side quests');
+      for (final e in res.sideQuests.entries) {
+        final q = e.value;
+        b.writeln('- ${q.story} (${[if (q.xp > 0) '${q.xp} XP', if (q.gold > 0) '${q.gold} gp', ...q.itemList].join(', ')})');
+      }
+    }
+    // Side quest rewards: straight onto heroes kept on this PC, or waiting for the player to join.
+    for (final e in res.sideQuests.entries) {
+      final q = e.value;
+      final local = characters.where((c) => c.id == e.key).firstOrNull;
+      if (local != null && !_isRemote(local)) {
+        await giveLoot(local, gold: q.gold, items: q.itemList, xp: q.xp);
+      } else if (host?.players.containsKey(e.key) ?? false) {
+        host!.sendTo(e.key, {'type': 'loot', 'gold': q.gold, 'items': q.itemList, 'xp': q.xp, 'levels': 0});
+        host!.handout('While you were away...\n\n${q.story}', to: e.key);
+      } else {
+        camp.pending[e.key] = q.toJson();
+      }
+    }
+    _update(() {
+      final page = JournalEntry(kind: 'session', title: 'Session $n ($date)', body: b.toString().trim());
+      camp.journal.add(page);
+      for (final e in res.sideQuests.entries) {
+        camp.journal.add(JournalEntry(
+          kind: 'quest',
+          title: 'Side quest: ${nameOf(e.key)} (session $n)',
+          body: e.value.story,
+          status: 'done',
+          links: [page.id],
+        ));
+      }
+      camp.addLog('note', 'Session $n ended.');
+      camp.lastEnded = date;
+      camp.present = [];
+      camp.session = n + 1;
+    });
+    _snack('Session $n saved. Its page is in the Journal, and the recap will be waiting next time.');
+  }
+
+  Future<void> _snapshots() async {
+    final list = await listSnapshots();
+    if (!mounted) return;
+    final pick = await showDialog<Snapshot>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('SAVED COPIES'),
+        content: SizedBox(
+          width: 520,
+          height: 420,
+          child: list.isEmpty
+              ? const Text('No saved copies yet. One is made every time you end a session or load a campaign over this one.')
+              : ListView(children: [
+                  for (final sn in list)
+                    ListTile(
+                      leading: const Icon(Icons.history),
+                      title: Text('${sn.campaign}, session ${sn.session}'),
+                      subtitle: Text('Saved ${sn.saved.toString().substring(0, 16)}'),
+                      trailing: OutlinedButton(onPressed: () => Navigator.pop(ctx, sn), child: const Text('RESTORE')),
+                    ),
+                ]),
+        ),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('CLOSE'))],
+      ),
+    );
+    if (pick == null || !mounted) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('RESTORE THIS COPY?'),
+        content: Text('The campaign goes back to how it was: ${pick.campaign}, session ${pick.session}. '
+            'A copy of how it is right now is saved first, so you can come back.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('CANCEL')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('RESTORE')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await saveSnapshot(campaign!, 'before restoring');
+    final data = jsonDecode(await pick.file.readAsString()) as Map<String, dynamic>;
+    await CampaignStorage.save(data);
+    await _load();
+    _snack('Restored ${pick.campaign}, session ${pick.session}.');
+  }
+
+  /// Takes a hero away from the player playing it.
+  Future<void> _kick(Character ch) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('TAKE ${ch.name.toUpperCase()} BACK?'),
+        content: Text('The player playing ${ch.name} is disconnected and the hero goes back to the DM. '
+            'They can join again with another hero.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('CANCEL')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('KICK')),
+        ],
+      ),
+    );
+    if (ok == true) await host?.kick(ch.id);
+  }
+
+  Future<void> _killOff(Character ch) async {
+    final ctrl = TextEditingController();
+    final how = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('KILL OFF ${ch.name.toUpperCase()}?'),
+        content: SizedBox(
+          width: 420,
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Text('The hero leaves the party and goes on the Fallen list. Nothing is deleted: you can revive '
+                'them any time (Revivify, Raise Dead, a miracle...).'),
+            const SizedBox(height: 10),
+            TextField(controller: ctrl, autofocus: true, decoration: const InputDecoration(labelText: 'How did they die?')),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('CANCEL')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text.trim()), child: const Text('KILL OFF')),
+        ],
+      ),
+    );
+    if (how == null) return;
+    final camp = campaign!;
+    final remote = _isRemote(ch);
+    _update(() {
+      camp.fallen[ch.id] = how.isEmpty ? 'Fell in session ${camp.session}.' : how;
+      camp.roster[ch.id] ??= _rosterLine(ch);
+      camp.combatants.removeWhere((c) => c.characterId == ch.id);
+      camp.addLog('down', '${ch.name} died${how.isEmpty ? '' : ': $how'}.', source: 'pc', target: ch.name);
+    });
+    if (remote) host!.handout('${ch.name} has fallen.${how.isEmpty ? '' : '\n\n$how'}', to: ch.id);
+  }
+
+  Future<void> _revive(String id) async {
+    final camp = campaign!;
+    final name = camp.roster[id]?.split(',').first ?? 'the hero';
+    _update(() {
+      camp.fallen.remove(id);
+      camp.addLog('note', '$name was brought back to life.');
+    });
+    final local = characters.where((c) => c.id == id).firstOrNull;
+    if (local != null) {
+      local.hpCurrent = 1;
+      local.deathSuccesses = 0;
+      local.deathFailures = 0;
+      await Storage.save(local);
+    }
+    if (host?.players.containsKey(id) ?? false) host!.setHp(id, 1);
+    _snack('$name is back, with 1 hit point.');
   }
 
   /// Loads "The Drowned Lantern" and its four heroes in place of the campaign.
@@ -303,10 +594,24 @@ class _DmScreenState extends State<DmScreen> with SingleTickerProviderStateMixin
     }
   }
 
-  List<Character> get party => [
-        ...characters.where((c) => campaign!.partyIds.contains(c.id)),
-        ...?host?.players.values.map((p) => p.character),
-      ];
+  /// The heroes at the table. A player playing a hero replaces the DM's copy of it
+  /// (same hero, or same name), so nobody shows up twice. Fallen heroes are left out.
+  List<Character> get party {
+    final camp = campaign!;
+    final joined = [...?host?.players.values.map((p) => p.character)];
+    final ids = {for (final c in joined) c.id};
+    final names = {for (final c in joined) c.name.trim().toLowerCase()};
+    return [
+      for (final c in characters)
+        if (camp.partyIds.contains(c.id) &&
+            !ids.contains(c.id) &&
+            !names.contains(c.name.trim().toLowerCase()) &&
+            !camp.fallen.containsKey(c.id))
+          c,
+      for (final c in joined)
+        if (!camp.fallen.containsKey(c.id)) c,
+    ];
+  }
 
   void _snack(String t) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
 
@@ -365,7 +670,26 @@ class _DmScreenState extends State<DmScreen> with SingleTickerProviderStateMixin
               label: Text('LIVE ${addresses.isEmpty ? '' : addresses.first}:${host!.port} · '
                   '${host!.players.length} PLAYERS · STOP'),
             ),
-          TextButton.icon(onPressed: _loadStarter, icon: const Icon(Icons.auto_stories), label: const Text('STARTER ADVENTURE')),
+          FilledButton.tonalIcon(onPressed: _endSession, icon: const Icon(Icons.nightlight_round), label: const Text('END SESSION')),
+          PopupMenuButton<String>(
+            tooltip: 'Sessions',
+            icon: const Icon(Icons.menu_book),
+            onSelected: (v) {
+              switch (v) {
+                case 'recap':
+                  _showRecap();
+                case 'snapshots':
+                  _snapshots();
+                case 'starter':
+                  _loadStarter();
+              }
+            },
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 'recap', child: Text('Previously on... (recap)')),
+              PopupMenuItem(value: 'snapshots', child: Text('Saved copies (restore)')),
+              PopupMenuItem(value: 'starter', child: Text('Load the starter adventure')),
+            ],
+          ),
           IconButton(tooltip: 'Reload heroes', onPressed: _load, icon: const Icon(Icons.refresh)),
           const SizedBox(width: 8),
         ],
@@ -468,6 +792,7 @@ class _DmScreenState extends State<DmScreen> with SingleTickerProviderStateMixin
                   onSelected: (on) => _update(() {
                     if (on) {
                       camp.partyIds.add(ch.id);
+                      camp.roster[ch.id] = _rosterLine(ch);
                     } else {
                       camp.partyIds.remove(ch.id);
                     }
@@ -478,8 +803,41 @@ class _DmScreenState extends State<DmScreen> with SingleTickerProviderStateMixin
         ),
         Wrap(spacing: 12, runSpacing: 12, children: [for (final ch in party) _partyCard(ch)]),
         const SizedBox(height: 12),
+        _awayPanel(camp),
         LootPanel(camp: camp, party: party, update: _update),
       ],
+    );
+  }
+
+  /// Heroes not at the table: absent (with side quest rewards waiting) and fallen.
+  Widget _awayPanel(Campaign camp) {
+    final here = {for (final c in party) c.id};
+    final absent = camp.roster.keys.where((id) => !here.contains(id) && !camp.fallen.containsKey(id)).toList();
+    if (absent.isEmpty && camp.fallen.isEmpty) return const SizedBox.shrink();
+    String nameOf(String id) => camp.roster[id] ?? id;
+    return GamePanel(
+      title: 'Not at the table',
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        for (final id in absent)
+          ListTile(
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.hiking),
+            title: Text(nameOf(id)),
+            subtitle: Text(camp.pending.containsKey(id)
+                ? 'Away. Side quest rewards are waiting and arrive when their player joins.'
+                : 'Away this session. When you END SESSION they can go on a side quest.'),
+          ),
+        for (final e in camp.fallen.entries)
+          ListTile(
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.sentiment_very_dissatisfied, color: RK.red),
+            title: Text('${nameOf(e.key)} (fallen)'),
+            subtitle: Text(e.value),
+            trailing: OutlinedButton(onPressed: () => _revive(e.key), child: const Text('REVIVE')),
+          ),
+      ]),
     );
   }
 
@@ -516,7 +874,14 @@ class _DmScreenState extends State<DmScreen> with SingleTickerProviderStateMixin
       child: GamePanel(
         highlight: s.hpCurrent == 0,
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(ch.name, style: theme.textTheme.titleLarge),
+          Row(children: [
+            Expanded(child: Text(ch.name, style: theme.textTheme.titleLarge)),
+            Chip(
+              avatar: Icon(_isRemote(ch) ? Icons.wifi : Icons.computer, size: 16),
+              label: Text(_isRemote(ch) ? 'PLAYER JOINED' : 'ON THIS PC', style: const TextStyle(fontSize: 11)),
+              visualDensity: VisualDensity.compact,
+            ),
+          ]),
           Text('Level ${ch.level} ${s.species?.name ?? ''} ${s.classLabel}',
               style: const TextStyle(color: RK.grey)),
           const SizedBox(height: 8),
@@ -544,6 +909,17 @@ class _DmScreenState extends State<DmScreen> with SingleTickerProviderStateMixin
               tooltip: 'Print character sheet',
               icon: const Icon(Icons.print),
               onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => SheetScreen(character: ch))),
+            ),
+            PopupMenuButton<String>(
+              tooltip: 'More',
+              onSelected: (v) {
+                if (v == 'kick') _kick(ch);
+                if (v == 'kill') _killOff(ch);
+              },
+              itemBuilder: (_) => [
+                if (_isRemote(ch)) const PopupMenuItem(value: 'kick', child: Text('Kick the player (take the hero back)')),
+                const PopupMenuItem(value: 'kill', child: Text('Kill off this hero')),
+              ],
             ),
           ]),
         ]),

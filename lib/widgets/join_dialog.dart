@@ -2,16 +2,25 @@ import 'package:flutter/material.dart';
 
 import '../character.dart';
 import '../net/party_link.dart';
+import '../rules.dart';
+import '../storage.dart';
 import '../theme.dart';
 
-/// Finds DM sessions on the Wi-Fi and joins one.
-Future<PartyClient?> showJoinDialog(BuildContext context, Character c) {
-  return showDialog<PartyClient>(context: context, builder: (_) => _JoinDialog(character: c));
+class JoinResult {
+  final PartyClient client;
+  final Character character;
+  JoinResult(this.client, this.character);
+}
+
+/// Finds DM sessions on the Wi-Fi and joins one. With no [c], the player
+/// picks a hero after connecting: one of their own or one of the DM's.
+Future<JoinResult?> showJoinDialog(BuildContext context, [Character? c]) {
+  return showDialog<JoinResult>(context: context, builder: (_) => _JoinDialog(character: c));
 }
 
 class _JoinDialog extends StatefulWidget {
-  final Character character;
-  const _JoinDialog({required this.character});
+  final Character? character;
+  const _JoinDialog({this.character});
 
   @override
   State<_JoinDialog> createState() => _JoinDialogState();
@@ -22,6 +31,11 @@ class _JoinDialogState extends State<_JoinDialog> {
   final addressCtrl = TextEditingController();
   String? error;
   bool busy = false;
+
+  /// Connected, choosing a hero.
+  PartyClient? open;
+  List<Character> dmHeroes = [];
+  List<Character> mine = [];
 
   @override
   void initState() {
@@ -45,9 +59,9 @@ class _JoinDialogState extends State<_JoinDialog> {
       busy = true;
       error = null;
     });
+    final PartyClient client;
     try {
-      final client = await PartyClient.connect(address, port, widget.character, name: name);
-      if (mounted) Navigator.pop(context, client);
+      client = await PartyClient.open(address, port, name: name);
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -56,7 +70,100 @@ class _JoinDialogState extends State<_JoinDialog> {
               'and that Windows Firewall allows Mead Hall.';
         });
       }
+      return;
     }
+    final c = widget.character;
+    if (c != null) {
+      await _joinAs(client, c);
+      return;
+    }
+    final heroes = await client.lobby();
+    final local = await Storage.loadAll();
+    if (!mounted) {
+      await client.leave();
+      return;
+    }
+    setState(() {
+      busy = false;
+      open = client;
+      dmHeroes = heroes;
+      mine = local;
+    });
+  }
+
+  Future<void> _joinAs(PartyClient client, Character c, {bool fromDm = false}) async {
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    // A hero from the DM is saved on this PC, replacing any older copy of it.
+    if (fromDm) await Storage.save(c);
+    final ok = await client.joinAs(c);
+    if (!mounted) return;
+    if (ok) {
+      Navigator.pop(context, JoinResult(client, c));
+    } else {
+      setState(() {
+        busy = false;
+        error = 'Someone else is already playing ${c.name}. Pick another hero.';
+      });
+      if (open == null) await client.leave();
+    }
+  }
+
+  @override
+  void deactivate() {
+    // Closed without picking a hero: hang up.
+    final o = open;
+    if (o != null && PartyClient.current.value != o) o.leave();
+    super.deactivate();
+  }
+
+  Widget _heroTile(Character h, {required bool fromDm}) {
+    final s = Sheet(h);
+    return Card(
+      child: ListTile(
+        leading: Icon(fromDm ? Icons.castle : Icons.person, color: RK.red),
+        title: Text(h.name.isEmpty ? '(no name)' : h.name),
+        subtitle: Text('Level ${h.level} ${s.speciesName} ${s.classLabel}'),
+        trailing: FilledButton(
+          onPressed: busy ? null : () => _joinAs(open!, h, fromDm: fromDm),
+          child: const Text('PLAY'),
+        ),
+      ),
+    );
+  }
+
+  Widget _picker() {
+    final dmIds = {for (final h in dmHeroes) h.id};
+    final own = mine.where((h) => !dmIds.contains(h.id)).toList();
+    return SizedBox(
+      width: 520,
+      child: SingleChildScrollView(
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Connected to ${open!.sessionName}. Who are you playing?', style: const TextStyle(color: RK.grey)),
+          const SizedBox(height: 12),
+          if (dmHeroes.isNotEmpty) ...[
+            const Text('THE DM\'S HEROES', style: TextStyle(fontWeight: FontWeight.w700, letterSpacing: 1)),
+            const SizedBox(height: 6),
+            for (final h in dmHeroes) _heroTile(h, fromDm: true),
+            const SizedBox(height: 12),
+          ],
+          if (own.isNotEmpty) ...[
+            const Text('YOUR HEROES ON THIS PC', style: TextStyle(fontWeight: FontWeight.w700, letterSpacing: 1)),
+            const SizedBox(height: 6),
+            for (final h in own) _heroTile(h, fromDm: false),
+          ],
+          if (dmHeroes.isEmpty && own.isEmpty)
+            const Text('There are no heroes to pick. Make one on the Characters screen first, or ask the DM to tick '
+                'their heroes on the PARTY tab.'),
+          if (error != null) ...[
+            const SizedBox(height: 10),
+            Text(error!, style: const TextStyle(color: Color(0xFFFF8A8A))),
+          ],
+        ]),
+      ),
+    );
   }
 
   void _joinTyped() {
@@ -69,6 +176,13 @@ class _JoinDialogState extends State<_JoinDialog> {
 
   @override
   Widget build(BuildContext context) {
+    if (open != null) {
+      return AlertDialog(
+        title: const Text('PICK YOUR HERO'),
+        content: _picker(),
+        actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('CANCEL'))],
+      );
+    }
     return AlertDialog(
       title: const Text('JOIN A GAME'),
       content: SizedBox(
