@@ -90,4 +90,62 @@ void main() {
     await a.leave();
     await host.stop();
   });
+
+  test('picking one of the DM\'s heroes, taken heroes, kicking, attacks and targets', () async {
+    final host = PartyHost('Lobby table');
+    await host.start(port: 0, beacon: false);
+    final torvald = _hero('Torvald');
+    final mirela = _hero('Mirela');
+    host.lobbyHeroes = () => [torvald, mirela];
+    final joined = <String>[];
+    final left = <String>[];
+    host.onPlayerJoined = (c) => joined.add(c.name);
+    host.onPlayerLeft = (c) => left.add(c.name);
+    host.onPlayerMessage = (id, msg) {
+      if (msg['type'] == 'attack') {
+        host.sendTo(id, {'type': 'reply', 'rid': msg['rid'], 'hit': (msg['total'] as int) >= 15});
+      }
+    };
+
+    // Player 1 sees both heroes and picks Torvald.
+    final p1 = await PartyClient.open('127.0.0.1', host.port);
+    final heroes = await p1.lobby();
+    expect(heroes.map((h) => h.name), ['Torvald', 'Mirela']);
+    expect(await p1.joinAs(heroes.first), isTrue);
+    await _until(() => joined.isNotEmpty);
+    expect(joined, ['Torvald']);
+    expect(host.players.containsKey(torvald.id), isTrue);
+
+    // Player 2 only sees Mirela, and can't take Torvald.
+    final p2 = await PartyClient.open('127.0.0.1', host.port);
+    final left2 = await p2.lobby();
+    expect(left2.map((h) => h.name), ['Mirela']);
+    expect(await p2.joinAs(torvald), isFalse);
+    expect(await p2.joinAs(left2.first), isTrue);
+    await _until(() => host.players.length == 2);
+
+    // Targets arrive and attacks get an answer from the DM.
+    host.sendTo(torvald.id, {
+      'type': 'targets',
+      'list': [
+        {'id': 'g1', 'name': 'Goblin 1', 'health': 'unhurt'},
+      ],
+    });
+    await _until(() => p1.targets.value.isNotEmpty);
+    p1.target.value = 'g1';
+    final hit = await p1.attack(appRoll('Torvald: Greatsword attack', DiceExpr.parse('1d20+30')), label: 'Greatsword');
+    expect(hit, isTrue);
+    final miss = await p1.attack(appRoll('Torvald: Greatsword attack', DiceExpr.parse('1d20-30')), label: 'Greatsword');
+    expect(miss, isFalse);
+
+    // The DM kicks Mirela's player.
+    final kicked = p2.events.stream.firstWhere((m) => m['type'] == 'kicked');
+    await host.kick(mirela.id);
+    await kicked.timeout(const Duration(seconds: 3));
+    expect(left, contains('Mirela'));
+    expect(host.players.containsKey(mirela.id), isFalse);
+
+    await p1.leave();
+    await host.stop();
+  });
 }

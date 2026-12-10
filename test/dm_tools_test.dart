@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -5,7 +6,10 @@ import 'package:mead_hall/character.dart';
 import 'package:mead_hall/content.dart';
 import 'package:mead_hall/rules.dart';
 import 'package:mead_hall/screens/dm/builtin_tables.dart';
+import 'package:mead_hall/battle/battle.dart';
 import 'package:mead_hall/screens/dm/campaign.dart';
+import 'package:mead_hall/screens/dm/combat_live.dart';
+import 'package:mead_hall/screens/dm/session_tools.dart';
 import 'package:mead_hall/screens/dm/loot_panel.dart';
 import 'package:mead_hall/screens/dm/tables_tab.dart';
 import 'package:mead_hall/screens/level_up_screen.dart';
@@ -154,5 +158,69 @@ void main() {
     expect(Sheet(druid(8)).wildShapeLimits, (1, true, true));
     final beasts = Content.of('2014').monsters.where((m) => m.type.toLowerCase().contains('beast'));
     expect(beasts.length, greaterThan(20));
+  });
+
+  test('attacks: natural 20 always hits, natural 1 always misses, otherwise against AC', () {
+    expect(resolveAttack(total: 14, natural: 10, ac: 15).hit, isFalse);
+    expect(resolveAttack(total: 15, natural: 11, ac: 15).hit, isTrue);
+    expect(resolveAttack(total: 30, natural: 1, ac: 10).hit, isFalse);
+    final crit = resolveAttack(total: 21, natural: 20, ac: 25);
+    expect(crit.hit && crit.crit, isTrue);
+    expect(resolveAttack(total: 20, natural: 19, ac: 25, critFrom: 19).crit, isTrue);
+  });
+
+  test('monster saving throws come from the stat block, or the ability score', () {
+    final rules = Content.of('2014');
+    final aboleth = rules.monsterById('aboleth')!;
+    expect(monsterSave(aboleth, 'con'), 6);
+    expect(monsterSave(aboleth, 'dex'), -1);
+  });
+
+  test('campaign keeps roster, fallen heroes, side quest rewards, clocks, clues and NPC sheets', () {
+    final camp = Campaign(name: 'Test')
+      ..roster['h1'] = 'Torvald, level 10 Dwarf Fighter'
+      ..fallen['h2'] = 'Eaten by a dragon'
+      ..pending['h3'] = {'xp': 500, 'gold': 20, 'items': ['Potion of Healing'], 'story': 'Hunted a beast.'}
+      ..present.add('h1')
+      ..clocks.add(StoryClock(name: 'Spring tide', size: 6, filled: 2))
+      ..clues.add(Clue(text: 'Calder wrote the letter', found: true))
+      ..journal.add(JournalEntry(kind: 'npc', title: 'Bram', fields: {'voice': 'Deep', 'attitude': 'friendly'}, order: 3));
+    final again = Campaign.fromJson(jsonDecode(jsonEncode(camp.toJson())) as Map<String, dynamic>);
+    expect(again.roster['h1'], startsWith('Torvald'));
+    expect(again.fallen['h2'], 'Eaten by a dragon');
+    expect(again.pending['h3']!['xp'], 500);
+    expect(again.present, ['h1']);
+    expect(again.clocks.single.display, 'Spring tide: ##---- (2 of 6)');
+    expect(again.clues.single.found, isTrue);
+    expect(again.journal.single.fields['attitude'], 'friendly');
+    expect(again.journal.single.order, 3);
+  });
+
+  test('ending a session: XP each from the log, and the recap reads the session page', () {
+    final camp = Campaign(name: 'Saltmere');
+    camp.addLog('xp', 'Awarded 1000 XP: 250 each.', amount: 250);
+    camp.addLog('xp', 'Awarded 400 XP: 100 each.', amount: 100);
+    expect(sessionXpEach(camp), 350);
+    camp.journal.add(JournalEntry(
+        kind: 'session',
+        title: 'Session 1 (2026-12-10)',
+        body: '## At the table\nTorvald, Pip\n\n## What happened\nThe heroes reached Saltmere.\n\n## Recap from the log\n- One fight.'));
+    final text = previouslyOn(camp);
+    expect(text, startsWith('Previously, in Saltmere...'));
+    expect(text, contains('The heroes reached Saltmere.'));
+    expect(text, contains('One fight.'));
+    expect(randomSideQuest('Pip', Random(1)), contains('Pip'));
+  });
+
+  test('closed doors block movement, open doors and water do not (water costs double)', () {
+    final m = BattleMap(cols: 5, rows: 1);
+    final t = MapToken(name: 'Hero', kind: 'pc', x: 0, y: 0);
+    m.tokens.add(t);
+    m.doors.add(cellKey(2, 0));
+    expect(m.reachable(t, 30).containsKey(cellKey(3, 0)), isFalse);
+    m.openDoors.add(cellKey(2, 0));
+    expect(m.reachable(t, 30)[cellKey(3, 0)], 15);
+    m.water.add(cellKey(1, 0));
+    expect(m.reachable(t, 30)[cellKey(3, 0)], 20);
   });
 }

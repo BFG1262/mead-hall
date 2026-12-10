@@ -155,6 +155,11 @@ class BattleMap {
   List<String> pcStart;
   List<String> foeStart;
 
+  /// Doors (closed ones block movement like walls) and deep water (costs double, drawn blue).
+  Set<String> doors;
+  Set<String> openDoors;
+  Set<String> water;
+
   BattleMap({
     String? id,
     this.name = 'Battle map',
@@ -171,9 +176,15 @@ class BattleMap {
     this.pending,
     List<String>? pcStart,
     List<String>? foeStart,
+    Set<String>? doors,
+    Set<String>? openDoors,
+    Set<String>? water,
   })  : id = id ?? _id(),
         pcStart = pcStart ?? [],
         foeStart = foeStart ?? [],
+        doors = doors ?? {},
+        openDoors = openDoors ?? {},
+        water = water ?? {},
         walls = walls ?? {},
         difficult = difficult ?? {},
         tokens = tokens ?? [],
@@ -196,6 +207,9 @@ class BattleMap {
         'pending': pending,
         'pcStart': pcStart,
         'foeStart': foeStart,
+        'doors': doors.toList(),
+        'openDoors': openDoors.toList(),
+        'water': water.toList(),
       };
 
   factory BattleMap.fromJson(Map<String, dynamic> j) => BattleMap(
@@ -214,6 +228,9 @@ class BattleMap {
         pending: j['pending'] as Map<String, dynamic>?,
         pcStart: ((j['pcStart'] as List?) ?? []).map((e) => e.toString()).toList(),
         foeStart: ((j['foeStart'] as List?) ?? []).map((e) => e.toString()).toList(),
+        doors: ((j['doors'] as List?) ?? []).map((e) => e.toString()).toSet(),
+        openDoors: ((j['openDoors'] as List?) ?? []).map((e) => e.toString()).toSet(),
+        water: ((j['water'] as List?) ?? []).map((e) => e.toString()).toSet(),
       );
 
   MapToken? tokenById(String? id) {
@@ -231,6 +248,9 @@ class BattleMap {
   }
 
   bool inside(int x, int y) => x >= 0 && y >= 0 && x < cols && y < rows;
+
+  /// A wall or a closed door.
+  bool blocks(String k) => walls.contains(k) || (doors.contains(k) && !openDoors.contains(k));
 
   /// First free square near (x, y) for a token of [size].
   (int, int) freeSpotNear(int x, int y, [int size = 1, String? ignore]) {
@@ -269,7 +289,7 @@ class BattleMap {
       for (var dx = 0; dx < t.size; dx++) {
         for (var dy = 0; dy < t.size; dy++) {
           final px = x + dx, py = y + dy;
-          if (!inside(px, py) || walls.contains(cellKey(px, py))) return true;
+          if (!inside(px, py) || blocks(cellKey(px, py))) return true;
           final o = tokenAt(px, py);
           if (o != null && o.id != t.id && o.kind != t.kind && !o.hidden) return true;
         }
@@ -287,7 +307,7 @@ class BattleMap {
           if (dx == 0 && dy == 0) continue;
           final nx = x + dx, ny = y + dy;
           if (blocked(nx, ny)) continue;
-          final step = difficult.contains(cellKey(nx, ny)) ? 2 : 1;
+          final step = difficult.contains(cellKey(nx, ny)) || water.contains(cellKey(nx, ny)) ? 2 : 1;
           final c = here + step;
           if (c > squares) continue;
           final k = cellKey(nx, ny);

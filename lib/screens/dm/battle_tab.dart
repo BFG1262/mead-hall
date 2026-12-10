@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -160,6 +161,67 @@ class _BattleTabState extends State<BattleTab> {
 
   void _snack(String t) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
 
+  // ---------- Map library (shared by all campaigns) ----------
+
+  static Future<Directory> _libraryDir() async {
+    final d = Directory('${(await Storage.base()).path}${Platform.pathSeparator}map-library');
+    if (!await d.exists()) await d.create(recursive: true);
+    return d;
+  }
+
+  /// Saves the map (without creatures or spell areas) so any campaign can use it.
+  Future<void> _saveToLibrary(BattleMap m) async {
+    final copy = BattleMap.fromJson(m.toJson())
+      ..tokens.clear()
+      ..templates.clear()
+      ..pending = null
+      ..openDoors.clear();
+    final safe = m.name.replaceAll(RegExp(r'[^A-Za-z0-9 _-]'), '').trim();
+    final f = File('${(await _libraryDir()).path}${Platform.pathSeparator}${safe.isEmpty ? 'map' : safe}-${m.id}.json');
+    await f.writeAsString(jsonEncode(copy.toJson()));
+    _snack('${m.name} is in the map library. Any campaign can add it with FROM THE LIBRARY.');
+  }
+
+  Future<void> _fromLibrary() async {
+    final maps = <BattleMap>[];
+    await for (final f in (await _libraryDir()).list()) {
+      if (f is! File || !f.path.endsWith('.json')) continue;
+      try {
+        maps.add(BattleMap.fromJson(jsonDecode(await f.readAsString()) as Map<String, dynamic>));
+      } catch (_) {}
+    }
+    maps.sort((a, b) => a.name.compareTo(b.name));
+    if (!mounted) return;
+    final pick = await showDialog<BattleMap>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('MAP LIBRARY'),
+        content: SizedBox(
+          width: 420,
+          height: 360,
+          child: maps.isEmpty
+              ? const Text('The library is empty. Design a map, then press SAVE TO MAP LIBRARY on the right.')
+              : ListView(children: [
+                  for (final b in maps)
+                    ListTile(
+                      leading: Icon(b.imagePath == null ? Icons.grid_on : Icons.image),
+                      title: Text(b.name),
+                      subtitle: Text('${b.cols} x ${b.rows}${b.pcStart.isEmpty ? '' : ' · start squares set'}'),
+                      onTap: () => Navigator.pop(ctx, b),
+                    ),
+                ]),
+        ),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('CLOSE'))],
+      ),
+    );
+    if (pick == null) return;
+    final copy = BattleMap.fromJson(pick.toJson()..remove('id'));
+    _change(() {
+      camp.battleMaps.add(copy);
+      camp.activeBattleId = copy.id;
+    });
+  }
+
   Future<void> _newMap({bool picture = false}) async {
     String? path;
     var name = 'Battle map ${camp.battleMaps.length + 1}';
@@ -229,12 +291,29 @@ class _BattleTabState extends State<BattleTab> {
           case 'walls':
             m.walls.add(k);
             m.difficult.remove(k);
+            m.water.remove(k);
+            m.doors.remove(k);
           case 'difficult':
             m.difficult.add(k);
             m.walls.remove(k);
+          case 'water':
+            m.water.add(k);
+            m.walls.remove(k);
+          case 'door':
+            m.doors.add(k);
+            m.walls.remove(k);
+          case 'heroStart':
+            if (!m.pcStart.remove(k)) m.pcStart.add(k);
+          case 'foeStart':
+            if (!m.foeStart.remove(k)) m.foeStart.add(k);
           case 'erase':
             m.walls.remove(k);
             m.difficult.remove(k);
+            m.water.remove(k);
+            m.doors.remove(k);
+            m.openDoors.remove(k);
+            m.pcStart.remove(k);
+            m.foeStart.remove(k);
           case 'fog':
             if (m.revealed.contains(k)) {
               m.revealed.remove(k);
@@ -257,6 +336,9 @@ class _BattleTabState extends State<BattleTab> {
           const SizedBox(height: 6),
           OutlinedButton.icon(
               onPressed: () => _newMap(picture: true), icon: const Icon(Icons.image), label: const Text('FROM A PICTURE')),
+          const SizedBox(height: 6),
+          OutlinedButton.icon(
+              onPressed: _fromLibrary, icon: const Icon(Icons.collections_bookmark), label: const Text('FROM THE LIBRARY')),
           const SizedBox(height: 8),
           if (camp.battleMaps.isEmpty)
             const Padding(
@@ -312,6 +394,10 @@ class _BattleTabState extends State<BattleTab> {
               _toolChip('move', 'Move', Icons.open_with),
               _toolChip('walls', 'Walls', Icons.square),
               _toolChip('difficult', 'Difficult', Icons.grass),
+              _toolChip('water', 'Water', Icons.water),
+              _toolChip('door', 'Doors', Icons.door_front_door),
+              _toolChip('heroStart', 'Hero starts', Icons.shield),
+              _toolChip('foeStart', 'Monster starts', Icons.pest_control),
               _toolChip('erase', 'Erase', Icons.auto_fix_off),
               _toolChip('fog', 'Fog', Icons.visibility),
               _toolChip('ruler', 'Ruler', Icons.straighten),
@@ -327,7 +413,11 @@ class _BattleTabState extends State<BattleTab> {
                 'move' => 'Drag any token. The creature whose turn it is shows its movement range in blue.',
                 'walls' => 'Drag over squares to make walls. Nobody can move through them.',
                 'difficult' => 'Drag over squares for difficult terrain: each square costs 10 ft.',
-                'erase' => 'Drag to remove walls and difficult terrain.',
+                'erase' => 'Drag to remove walls, terrain, water, doors and start squares.',
+                'water' => 'Drag over squares for deep water: it costs double movement to swim through.',
+                'door' => 'Drag to place doors. Closed doors block movement. With Move picked, tap a door to open or close it.',
+                'heroStart' => 'Tap squares where the heroes start (H1, H2...). Fights that use this map put the heroes there.',
+                'foeStart' => 'Tap squares where the monsters start (M1, M2...), in the order they are listed in the fight.',
                 'fog' => 'Turn fog on (right), then drag to reveal squares. Drag again to hide them.',
                 'ruler' => 'Drag to measure. Everyone can do this on their own screen too.',
                 _ => 'Pick the shape and size on the right, then tap where it goes. Tap a placed area\'s X to remove it.',
@@ -374,6 +464,11 @@ class _BattleTabState extends State<BattleTab> {
                       ..id = '${DateTime.now().microsecondsSinceEpoch}'
                       ..x = x + 0.5
                       ..y = y + 0.5));
+                  } else if (tool == 'heroStart' || tool == 'foeStart') {
+                    _paint(m, {cellKey(x, y)});
+                  } else if (tool == 'move' && m.doors.contains(cellKey(x, y))) {
+                    final k = cellKey(x, y);
+                    _change(() => m.openDoors.contains(k) ? m.openDoors.remove(k) : m.openDoors.add(k));
                   } else {
                     setState(() => selectedTokenId = null);
                   }
@@ -409,6 +504,7 @@ class _BattleTabState extends State<BattleTab> {
               Wrap(spacing: 6, runSpacing: 6, children: [
                 OutlinedButton(onPressed: () => _addInitiativeTokens(m), child: const Text('TOKENS FROM INITIATIVE')),
                 OutlinedButton(onPressed: () => _addToken(m), child: const Text('ADD A TOKEN')),
+                OutlinedButton(onPressed: () => _saveToLibrary(m), child: const Text('SAVE TO MAP LIBRARY')),
                 TextButton(
                   onPressed: () => _change(() {
                     camp.battleMaps.remove(m);

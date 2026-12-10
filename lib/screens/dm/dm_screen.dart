@@ -28,6 +28,7 @@ import 'monster_actions.dart';
 import 'monster_view.dart';
 import 'combat_live.dart';
 import 'session_tools.dart';
+import 'story_tools.dart';
 import 'tables_tab.dart';
 
 /// DM mode: party overview, initiative tracker, monsters and notes.
@@ -821,34 +822,178 @@ class _DmScreenState extends State<DmScreen> with SingleTickerProviderStateMixin
     _snack('$name is back, with 1 hit point.');
   }
 
-  /// Loads "The Drowned Lantern" and its four heroes in place of the campaign.
+  /// Adds "The Drowned Lantern" as a new campaign, with its four heroes.
   Future<void> _loadStarter() async {
-    final camp = campaign;
-    final hasWork = camp != null && (camp.journal.isNotEmpty || camp.encounters.isNotEmpty || camp.log.isNotEmpty);
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('THE DROWNED LANTERN'),
-        content: SizedBox(
+        content: const SizedBox(
           width: 460,
           child: Text('A short starter adventure for a first-time DM, with four ready-made level 10 heroes, '
               'four fights with their own battle maps, and every scene written out so you can read it out loud.\n\n'
-              '${hasWork ? 'This replaces your current campaign. A backup copy of it is saved first, in the Mead Hall folder.\n\n' : ''}'
-              'Your heroes are not touched. The four starter heroes are added next to them.'),
+              'It is added as a new campaign. Your other campaigns and heroes are not touched.'),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('CANCEL')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('LOAD IT')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('ADD IT')),
         ],
       ),
     );
     if (ok != true) return;
-    final backup = await Starter.loadAdventure();
+    await Starter.loadAdventure();
     await _load();
     if (!mounted) return;
     tabs.animateTo(6);
-    _snack('The Drowned Lantern is loaded. Start with the page "0. START HERE" in the Journal.'
-        '${backup == null ? '' : ' Your old campaign was saved as ${backup.split(Platform.pathSeparator).last}.'}');
+    _snack('The Drowned Lantern is loaded. Start with the page "0. START HERE" in the Journal.');
+  }
+
+  /// All the DM's campaigns: open, start a new one, rename, copy, delete.
+  Future<void> _campaigns() async {
+    var list = await CampaignStorage.list();
+    final currentId = await CampaignStorage.currentId();
+    if (!mounted) return;
+    String? openId;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setD) {
+        Future<void> refresh() async {
+          list = await CampaignStorage.list();
+          setD(() {});
+        }
+
+        Future<String?> askName(String title, String initial) {
+          final ctrl = TextEditingController(text: initial);
+          return showDialog<String>(
+            context: ctx,
+            builder: (c2) => AlertDialog(
+              title: Text(title),
+              content: TextField(controller: ctrl, autofocus: true, decoration: const InputDecoration(labelText: 'Name')),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(c2), child: const Text('CANCEL')),
+                FilledButton(onPressed: () => Navigator.pop(c2, ctrl.text.trim()), child: const Text('OK')),
+              ],
+            ),
+          );
+        }
+
+        return AlertDialog(
+          title: const Text('CAMPAIGNS'),
+          content: SizedBox(
+            width: 600,
+            height: 440,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('Each campaign keeps its own story pages, fights, maps, loot and log. Plan as many as you like.',
+                  style: TextStyle(color: RK.grey)),
+              const SizedBox(height: 10),
+              Expanded(
+                child: ListView(children: [
+                  for (final c in list)
+                    Card(
+                      child: ListTile(
+                        leading: Icon(Icons.castle, color: c.id == currentId ? RK.red : RK.grey),
+                        title: Text(c.name + (c.id == currentId ? '  (open now)' : '')),
+                        subtitle: Text('Session ${c.session} · last saved ${c.modified.toString().substring(0, 16)}'),
+                        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                          if (c.id != currentId)
+                            FilledButton(
+                              onPressed: () {
+                                openId = c.id;
+                                Navigator.pop(ctx);
+                              },
+                              child: const Text('OPEN'),
+                            ),
+                          PopupMenuButton<String>(
+                            onSelected: (v) async {
+                              if (v == 'rename') {
+                                final n = await askName('RENAME', c.name);
+                                if (n == null || n.isEmpty) return;
+                                if (c.id == currentId) {
+                                  _update(() => campaign!.name = n);
+                                } else {
+                                  final d = await CampaignStorage.read(c.id);
+                                  if (d == null) return;
+                                  d['name'] = n;
+                                  final cur = await CampaignStorage.currentId();
+                                  await CampaignStorage.open(c.id);
+                                  await CampaignStorage.save(d);
+                                  await CampaignStorage.open(cur);
+                                }
+                              } else if (v == 'copy') {
+                                final d = c.id == currentId ? campaign!.toJson() : await CampaignStorage.read(c.id);
+                                if (d == null) return;
+                                d['name'] = '${c.name} (copy)';
+                                final cur = await CampaignStorage.currentId();
+                                await CampaignStorage.create(d);
+                                await CampaignStorage.open(cur);
+                              } else if (v == 'delete') {
+                                if (c.id == currentId) {
+                                  _snack('Open another campaign first, then delete this one.');
+                                  return;
+                                }
+                                final sure = await showDialog<bool>(
+                                  context: ctx,
+                                  builder: (c2) => AlertDialog(
+                                    title: Text('DELETE ${c.name.toUpperCase()}?'),
+                                    content: const Text('A copy is kept in Saved copies, so you can still get it back.'),
+                                    actions: [
+                                      TextButton(onPressed: () => Navigator.pop(c2, false), child: const Text('CANCEL')),
+                                      FilledButton(onPressed: () => Navigator.pop(c2, true), child: const Text('DELETE')),
+                                    ],
+                                  ),
+                                );
+                                if (sure != true) return;
+                                final d = await CampaignStorage.read(c.id);
+                                if (d != null) await saveSnapshot(Campaign.fromJson(d), 'deleted');
+                                await CampaignStorage.delete(c.id);
+                              }
+                              await refresh();
+                            },
+                            itemBuilder: (_) => const [
+                              PopupMenuItem(value: 'rename', child: Text('Rename')),
+                              PopupMenuItem(value: 'copy', child: Text('Make a copy')),
+                              PopupMenuItem(value: 'delete', child: Text('Delete')),
+                            ],
+                          ),
+                        ]),
+                      ),
+                    ),
+                ]),
+              ),
+            ]),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.pop(ctx);
+                _loadStarter();
+              },
+              child: const Text('ADD THE STARTER ADVENTURE'),
+            ),
+            FilledButton.icon(
+              onPressed: () async {
+                final n = await askName('NEW CAMPAIGN', '');
+                if (n == null || n.isEmpty) return;
+                final id = await CampaignStorage.create(Campaign(name: n, rules: campaign?.rules ?? '2014').toJson());
+                await CampaignStorage.open(currentId);
+                openId = id;
+                if (ctx.mounted) Navigator.pop(ctx);
+              },
+              icon: const Icon(Icons.add),
+              label: const Text('NEW CAMPAIGN'),
+            ),
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('CLOSE')),
+          ],
+        );
+      }),
+    );
+    final id = openId;
+    if (id == null || !mounted) return;
+    _save();
+    await CampaignStorage.open(id);
+    hits.clear();
+    await _load(showRecap: true);
+    _snack('Opened ${campaign?.name}.');
   }
 
   void _save() {
@@ -921,6 +1066,12 @@ class _DmScreenState extends State<DmScreen> with SingleTickerProviderStateMixin
       child: GameScaffold(
         title: 'Dungeon Master',
         actions: [
+          TextButton.icon(
+            onPressed: _campaigns,
+            icon: const Icon(Icons.castle),
+            label: Text(camp.name.toUpperCase(), overflow: TextOverflow.ellipsis),
+          ),
+          const SizedBox(width: 8),
           SegmentedButton<String>(
             segments: const [
               ButtonSegment(value: '2014', label: Text('2014')),
@@ -949,6 +1100,8 @@ class _DmScreenState extends State<DmScreen> with SingleTickerProviderStateMixin
             icon: const Icon(Icons.menu_book),
             onSelected: (v) {
               switch (v) {
+                case 'campaigns':
+                  _campaigns();
                 case 'recap':
                   _showRecap();
                 case 'snapshots':
@@ -958,6 +1111,7 @@ class _DmScreenState extends State<DmScreen> with SingleTickerProviderStateMixin
               }
             },
             itemBuilder: (_) => const [
+              PopupMenuItem(value: 'campaigns', child: Text('Campaigns (open, new, rename...)')),
               PopupMenuItem(value: 'recap', child: Text('Previously on... (recap)')),
               PopupMenuItem(value: 'snapshots', child: Text('Saved copies (restore)')),
               PopupMenuItem(value: 'starter', child: Text('Load the starter adventure')),
@@ -1736,6 +1890,18 @@ class _DmScreenState extends State<DmScreen> with SingleTickerProviderStateMixin
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        StoryPanels(
+          camp: camp,
+          update: _update,
+          onTv: (text) async {
+            await writeFeed(text);
+            if (!playerWindowOpen && mounted) {
+              await writePlayerView(text: text);
+              if (mounted) await openPlayerWindow(context);
+            }
+          },
+          onSend: host == null ? null : (text) => host!.handout(text),
+        ),
         GamePanel(
           title: 'Session notes',
           child: TextFormField(

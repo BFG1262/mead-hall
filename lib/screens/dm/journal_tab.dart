@@ -38,16 +38,212 @@ class _JournalTabState extends State<JournalTab> {
 
   Campaign get camp => widget.camp;
 
+  /// Kind first; adventure pages in their running order (pages never moved sort by title).
+  static int _compare(JournalEntry a, JournalEntry b) {
+    if (a.kind != b.kind) return a.kind.compareTo(b.kind);
+    if (a.kind == 'adventure' && (a.order != 0 || b.order != 0)) {
+      final x = a.order == 0 ? 1 << 20 : a.order, y = b.order == 0 ? 1 << 20 : b.order;
+      if (x != y) return x.compareTo(y);
+    }
+    return a.title.compareTo(b.title);
+  }
+
+  /// Moves an adventure page up or down the running order.
+  void _move(JournalEntry e, int dir) {
+    final pages = camp.journal.where((x) => x.kind == 'adventure').toList()..sort(_compare);
+    final i = pages.indexOf(e);
+    final j = i + dir;
+    if (i < 0 || j < 0 || j >= pages.length) return;
+    widget.update(() {
+      pages.removeAt(i);
+      pages.insert(j, e);
+      for (var k = 0; k < pages.length; k++) {
+        pages[k].order = k + 1;
+      }
+    });
+  }
+
+  // The page body being edited, so toolbar buttons can insert at the cursor.
+  TextEditingController? _body;
+  String? _bodyFor;
+
+  void _insert(JournalEntry e, String snippet) {
+    final c = _body;
+    if (c == null) return;
+    final sel = c.selection;
+    final at = sel.isValid ? sel.start : c.text.length;
+    final end = sel.isValid ? sel.end : c.text.length;
+    final before = c.text.substring(0, at);
+    final pre = before.isEmpty || before.endsWith('\n\n') ? '' : (before.endsWith('\n') ? '\n' : '\n\n');
+    final text = '$pre$snippet\n';
+    c.value = TextEditingValue(
+      text: c.text.replaceRange(at, end, text),
+      selection: TextSelection.collapsed(offset: at + text.length),
+    );
+    widget.update(() => e.body = c.text);
+  }
+
+  Future<void> _insertFight(JournalEntry e) async {
+    if (camp.encounters.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Plan a fight on the ENCOUNTERS tab first, then add its button here.')));
+      return;
+    }
+    final pick = await showDialog<PlannedEncounter>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('WHICH FIGHT?'),
+        children: [
+          for (final f in camp.encounters)
+            SimpleDialogOption(onPressed: () => Navigator.pop(ctx, f), child: Text(f.name)),
+        ],
+      ),
+    );
+    if (pick != null) _insert(e, '@fight ${pick.id}');
+  }
+
+  Future<void> _insertLoot(JournalEntry e) async {
+    final gold = TextEditingController(text: '0');
+    final xp = TextEditingController(text: '0');
+    final items = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('TREASURE BUTTON'),
+        content: SizedBox(
+          width: 420,
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Row(children: [
+              Expanded(child: TextField(controller: gold, decoration: const InputDecoration(labelText: 'Gold'))),
+              const SizedBox(width: 10),
+              Expanded(child: TextField(controller: xp, decoration: const InputDecoration(labelText: 'XP (for the whole party)'))),
+            ]),
+            TextField(controller: items, decoration: const InputDecoration(labelText: 'Items (separate with ;)')),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('CANCEL')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('ADD')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final g = int.tryParse(gold.text) ?? 0, x = int.tryParse(xp.text) ?? 0;
+    final it = items.text.trim();
+    _insert(e, '@loot${g > 0 ? ' gold=$g' : ''}${x > 0 ? ' xp=$x' : ''}${it.isEmpty ? '' : ' items=$it'}');
+  }
+
+  Future<void> _insertChoice(JournalEntry e) async {
+    final label = TextEditingController();
+    String? to;
+    final pages = camp.journal.where((x) => x.id != e.id).toList()..sort(_compare);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          title: const Text('CHOICE BUTTON'),
+          content: SizedBox(
+            width: 460,
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('A button that jumps to another page, for when the story can go more than one way. '
+                  'Add one for each choice: "If they fight", "If they talk", "If they sneak in"...',
+                  style: TextStyle(color: RK.grey)),
+              const SizedBox(height: 8),
+              TextField(controller: label, autofocus: true, decoration: const InputDecoration(labelText: 'If the heroes...')),
+              const SizedBox(height: 8),
+              DropdownButton<String>(
+                isExpanded: true,
+                value: to,
+                hint: const Text('...go to page'),
+                items: [for (final p in pages) DropdownMenuItem(value: p.id, child: Text(p.title.isEmpty ? '(untitled)' : p.title))],
+                onChanged: (v) => setD(() => to = v),
+              ),
+            ]),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('CANCEL')),
+            FilledButton(onPressed: to == null ? null : () => Navigator.pop(ctx, true), child: const Text('ADD')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true || to == null) return;
+    _insert(e, '@goto $to | ${label.text.trim().isEmpty ? 'Go on' : label.text.trim()}');
+    if (!e.links.contains(to)) widget.update(() => e.links.add(to!));
+  }
+
+  Widget _toolbar(JournalEntry e) {
+    Widget b(IconData icon, String label, VoidCallback f) =>
+        OutlinedButton.icon(onPressed: f, icon: Icon(icon, size: 16), label: Text(label));
+    return Wrap(spacing: 6, runSpacing: 6, children: [
+      b(Icons.title, 'HEADING', () => _insert(e, '## New heading')),
+      b(Icons.record_voice_over, 'READ-ALOUD BOX', () => _insert(e, '> What the heroes see and hear...')),
+      b(Icons.lightbulb_outline, 'TIP', () => _insert(e, 'TIP: A reminder for yourself...')),
+      b(Icons.format_list_bulleted, 'BULLET', () => _insert(e, '- ')),
+      b(Icons.sports_martial_arts, 'FIGHT BUTTON', () => _insertFight(e)),
+      b(Icons.diamond, 'TREASURE BUTTON', () => _insertLoot(e)),
+      b(Icons.alt_route, 'CHOICE BUTTON', () => _insertChoice(e)),
+    ]);
+  }
+
+  static const _npcFields = [
+    ('voice', 'How they talk', 'A gravelly whisper, calls everyone "friend"...'),
+    ('knows', 'What they know', 'Secrets, rumours, directions...'),
+    ('wants', 'What they want', 'Money, revenge, to be left alone...'),
+  ];
+
+  Widget _npcSheet(JournalEntry e) {
+    final attitude = e.fields['attitude'] ?? 'neutral';
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          const Text('Attitude to the party: '),
+          for (final (id, label, colour) in const [
+            ('friendly', 'Friendly', Color(0xFF66BB6A)),
+            ('neutral', 'Neutral', Color(0xFFBDBDBD)),
+            ('hostile', 'Hostile', Color(0xFFEF5350)),
+          ])
+            Padding(
+              padding: const EdgeInsets.only(left: 6),
+              child: ChoiceChip(
+                label: Text(label, style: TextStyle(color: attitude == id ? colour : null)),
+                selected: attitude == id,
+                onSelected: (_) => widget.update(() => e.fields['attitude'] = id),
+              ),
+            ),
+        ]),
+        for (final (key, label, hint) in _npcFields)
+          TextFormField(
+            key: ValueKey('npc-$key-${e.id}-$version'),
+            initialValue: e.fields[key] ?? '',
+            minLines: 1,
+            maxLines: 3,
+            decoration: InputDecoration(labelText: label, hintText: hint),
+            onChanged: (v) => widget.update(() => e.fields[key] = v),
+          ),
+      ]),
+    );
+  }
+
+  @override
+  void dispose() {
+    _body?.dispose();
+    super.dispose();
+  }
+
   @override
   void initState() {
     super.initState();
     // Open on the first adventure page (the "start here" page of a starter adventure).
-    final pages = camp.journal.where((e) => e.kind == 'adventure').toList()..sort((a, b) => a.title.compareTo(b.title));
+    final pages = camp.journal.where((e) => e.kind == 'adventure').toList()..sort(_compare);
     if (pages.isNotEmpty) selectedId = pages.first.id;
   }
 
   void _new(String kind) {
     final e = JournalEntry(kind: kind, title: kind == 'session' ? 'Session ${camp.session}' : '');
+    // A new adventure page opens ready to write in.
+    if (kind == 'adventure') editing.add(e.id);
     widget.update(() => camp.journal.add(e));
     setState(() {
       selectedId = e.id;
@@ -62,7 +258,7 @@ class _JournalTabState extends State<JournalTab> {
         .where((e) => filter == 'all' || e.kind == filter)
         .where((e) => q.isEmpty || e.title.toLowerCase().contains(q) || e.body.toLowerCase().contains(q))
         .toList()
-      ..sort((a, b) => a.kind != b.kind ? a.kind.compareTo(b.kind) : a.title.compareTo(b.title));
+      ..sort(_compare);
     final e = selectedId == null ? null : camp.journalById(selectedId!);
     return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       SizedBox(
@@ -113,6 +309,20 @@ class _JournalTabState extends State<JournalTab> {
                       style: TextStyle(
                           decoration: x.kind == 'quest' && x.status == 'done' ? TextDecoration.lineThrough : null)),
                   subtitle: Text(x.body.split('\n').first.replaceFirst(RegExp(r'^(##|>|-|TIP:)\s*'), ''), maxLines: 1, overflow: TextOverflow.ellipsis),
+                  trailing: x.kind == 'adventure' && x.id == selectedId
+                      ? Row(mainAxisSize: MainAxisSize.min, children: [
+                          IconButton(
+                              tooltip: 'Earlier in the story',
+                              visualDensity: VisualDensity.compact,
+                              icon: const Icon(Icons.arrow_upward, size: 16),
+                              onPressed: () => _move(x, -1)),
+                          IconButton(
+                              tooltip: 'Later in the story',
+                              visualDensity: VisualDensity.compact,
+                              icon: const Icon(Icons.arrow_downward, size: 16),
+                              onPressed: () => _move(x, 1)),
+                        ])
+                      : null,
                   onTap: () => setState(() {
                     selectedId = x.id;
                     version++;
@@ -192,14 +402,27 @@ class _JournalTabState extends State<JournalTab> {
             ],
           ]),
           const SizedBox(height: 10),
-          TextFormField(
-            key: ValueKey('jb-${e.id}-$version'),
-            initialValue: e.body,
-            maxLines: e.kind == 'adventure' ? 40 : 16,
-            minLines: 8,
-            decoration: const InputDecoration(hintText: 'Who they are, what happened, what the party knows...'),
-            onChanged: (v) => widget.update(() => e.body = v),
-          ),
+          if (e.kind == 'npc') _npcSheet(e),
+          if (e.kind == 'adventure') ...[_toolbar(e), const SizedBox(height: 8)],
+          Builder(builder: (_) {
+            final key = '${e.id}-$version';
+            if (_bodyFor != key) {
+              _body?.dispose();
+              _body = TextEditingController(text: e.body);
+              _bodyFor = key;
+            }
+            return TextField(
+              controller: _body,
+              maxLines: e.kind == 'adventure' ? 40 : 16,
+              minLines: 8,
+              decoration: const InputDecoration(hintText: 'Who they are, what happened, what the party knows...'),
+              onChanged: (v) => widget.update(() => e.body = v),
+            );
+          }),
+          if (e.kind == 'adventure') const SizedBox(height: 4),
+          if (e.kind == 'adventure')
+            const Text('## heading, > read-aloud box, - bullet, TIP: tip. The buttons above add them for you.',
+              style: TextStyle(color: RK.grey, fontSize: 11)),
           const SizedBox(height: 6),
           Text('Made ${e.created}', style: const TextStyle(color: RK.grey, fontSize: 11)),
         ]),
@@ -346,6 +569,9 @@ class _JournalTabState extends State<JournalTab> {
       } else if (line.startsWith('@fight ')) {
         flushPara();
         out.add(_fightButton(line.substring(7).trim()));
+      } else if (line.startsWith('@goto ')) {
+        flushPara();
+        out.add(_gotoButton(line.substring(6)));
       } else if (line.startsWith('@loot ')) {
         flushPara();
         out.add(_lootButton(e, i, line.substring(6)));
@@ -356,6 +582,26 @@ class _JournalTabState extends State<JournalTab> {
     flushAloud();
     flushPara();
     return out;
+  }
+
+  Widget _gotoButton(String spec) {
+    final parts = spec.split('|');
+    final id = parts.first.trim();
+    final label = parts.length > 1 ? parts.sublist(1).join('|').trim() : 'Go on';
+    final page = camp.journalById(id);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: OutlinedButton.icon(
+        onPressed: page == null
+            ? null
+            : () => setState(() {
+                  selectedId = page.id;
+                  version++;
+                }),
+        icon: const Icon(Icons.alt_route),
+        label: Text(page == null ? '$label (page deleted)' : '$label: go to "${page.title}"'),
+      ),
+    );
   }
 
   Widget _fightButton(String id) {

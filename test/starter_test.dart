@@ -8,6 +8,7 @@ import 'package:mead_hall/content.dart';
 import 'package:mead_hall/rules.dart';
 import 'package:mead_hall/screens/dm/battle_tab.dart';
 import 'package:mead_hall/screens/dm/campaign.dart';
+import 'package:mead_hall/storage.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -107,5 +108,28 @@ void main() {
     }
     // Pressing it again adds nobody.
     expect(placeInitiativeTokens(m, camp, rules), 0);
+  });
+
+  test('campaign library: the old single campaign moves in, and campaigns can be made, opened and deleted', () async {
+    final tmp = Directory.systemTemp.createTempSync('meadhall-camps');
+    Storage.overrideDir = tmp;
+    File('${tmp.path}/campaign.json').writeAsStringSync(jsonEncode({'name': 'Old game', 'session': 4}));
+    final first = await CampaignStorage.load();
+    expect(first['name'], 'Old game');
+    expect(File('${tmp.path}/campaign.json').existsSync(), isFalse);
+    final oldId = await CampaignStorage.currentId();
+
+    final starter = Map<String, dynamic>.from(data['campaign'] as Map);
+    final newId = await CampaignStorage.create(starter);
+    expect(await CampaignStorage.currentId(), newId);
+    expect((await CampaignStorage.load())['name'], 'The Drowned Lantern');
+    final list = await CampaignStorage.list();
+    expect(list.map((c) => c.name).toSet(), {'Old game', 'The Drowned Lantern'});
+
+    await CampaignStorage.open(oldId);
+    expect((await CampaignStorage.load())['session'], 4);
+    await CampaignStorage.delete(newId);
+    expect((await CampaignStorage.list()).length, 1);
+    Storage.overrideDir = null;
   });
 }

@@ -310,10 +310,44 @@ class _BattlePainter extends CustomPainter {
       }
       canvas.restore();
     }
+    final waterPaint = Paint()..color = const Color(0xFF1E88E5).withValues(alpha: 0.38);
+    for (final k in map.water) {
+      final (x, y) = parseCell(k);
+      canvas.drawRect(sq(x, y), waterPaint);
+    }
     final wall = Paint()..color = const Color(0xFF111111).withValues(alpha: 0.85);
     for (final k in map.walls) {
       final (x, y) = parseCell(k);
       canvas.drawRect(sq(x, y), wall);
+    }
+    for (final k in map.doors) {
+      final (x, y) = parseCell(k);
+      final r = sq(x, y).deflate(cell * 0.12);
+      final open = map.openDoors.contains(k);
+      canvas.drawRect(
+          r,
+          Paint()
+            ..color = const Color(0xFF8D6E63)
+            ..style = open ? PaintingStyle.stroke : PaintingStyle.fill
+            ..strokeWidth = 3);
+    }
+    // Where heroes and monsters start (DM only).
+    if (role == 'dm') {
+      for (final (list, letter, colour) in [
+        (map.pcStart, 'H', const Color(0xFF42A5F5)),
+        (map.foeStart, 'M', const Color(0xFFEF5350)),
+      ]) {
+        for (var i = 0; i < list.length; i++) {
+          final (x, y) = parseCell(list[i]);
+          canvas.drawRect(
+              sq(x, y).deflate(2),
+              Paint()
+                ..color = colour.withValues(alpha: 0.7)
+                ..style = PaintingStyle.stroke
+                ..strokeWidth = 2);
+          _text(canvas, '$letter${i + 1}', sq(x, y).center, cell * 0.3, color: colour);
+        }
+      }
     }
     // Squares being painted right now.
     if (painted.isNotEmpty) {
@@ -322,6 +356,8 @@ class _BattlePainter extends CustomPainter {
                 ? Colors.black
                 : paintTool == 'difficult'
                     ? const Color(0xFFFFB300)
+                    : paintTool == 'water'
+                        ? const Color(0xFF1E88E5)
                     : paintTool == 'fog'
                         ? Colors.white
                         : RK.red)
