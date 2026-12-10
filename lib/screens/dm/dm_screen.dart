@@ -1430,6 +1430,8 @@ class _DmScreenState extends State<DmScreen> with SingleTickerProviderStateMixin
       camp.addLog('note', 'Encounter ready: ${e.name}.');
     });
     _rollMonsterInitiative();
+    // Show the monsters' attacks straight away.
+    expanded.addAll(camp.combatants.where((c) => c.kind == 'monster').map((c) => c.id));
     final map = camp.battleMaps.where((m) => m.id == e.battleMapId).firstOrNull;
     if (map != null) {
       _update(() {

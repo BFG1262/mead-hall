@@ -530,7 +530,7 @@
     "id": "sa-start",
     "kind": "adventure",
     "title": "0. START HERE: how to run this adventure",
-    "body": "## Welcome, new Dungeon Master\n\nYou have never run a game before. That is fine. This adventure is written so you can read it out loud, page by page, and the app does the maths for you. Your players already know how to play their heroes. Your job is only three things:\n\n- Describe what the heroes see and hear (the boxes marked READ THIS OUT LOUD do that for you).\n- Ask the players \"What do you do?\"\n- Decide what happens. When you are not sure, ask for a dice roll.\n\nThat is the whole job. Nobody expects a perfect game. If you forget a rule, make a call, say \"we'll check it later\", and keep going. Keeping the game moving is more important than getting a rule exactly right.\n\n## The story in one paragraph\n\nThe heroes are four friends who were all raised by the Order of the Lantern, a temple in the city of Varrow. The order built a holy lighthouse in the fishing town of Saltmere long ago. For three weeks that lighthouse has burned GREEN instead of white. Ships wreck on the rocks and townsfolk sleepwalk into the sea at night. The cause is an ancient sea monster (an aboleth) that has woken in a cave under the cliff. It has taken over the mind of Brother Calder, the kind old priest of Saltmere, and used him to poison the lighthouse. The heroes find out what is going on, free the town, relight the true Lantern and kill the monster in its lair.\n\n## How long does it take?\n\nAbout two evenings of 3 to 4 hours, or one long day. Pages 1 to 5 make a good first session. Pages 6 to 9 make the second.\n\n## Before game night (do this once, about 30 minutes)\n\n- Read pages 1 to 9 in this Journal, in order. You do not need to remember them. You just need to know roughly what happens.\n- Look at the ENCOUNTERS tab. The four fights are already set up there, with the right monsters and their own battle map.\n- Give each player one of the four heroes: Torvald (fighter), Sister Mirela (cleric, the healer), Pip (rogue) and Ithrael (wizard). Every hero has a short backstory and \"how to play\" note in their sheet notes. A brand-new player is happiest with Torvald.\n- If your players use their own PCs, they open Mead Hall, go to Characters and press ADD THE STARTER HEROES, then pick their hero. If everyone shares your PC, the heroes are already here.\n- Optional: on the Characters screen use the menu on each hero to print their sheet.\n\n## At the table: setting up (5 minutes)\n\n- PARTY tab: press HOST ON WI-FI if players have their own PCs, and they join from their dashboards. If not, tick the four heroes.\n- If you have a TV or projector: BATTLE tab, then SHOW ON TV, and drag that window onto the TV. It only ever shows what the players are allowed to see.\n- Open this Journal on page 1 and start reading.\n\n## Running a scene (the talking parts)\n\n- Read the box out loud.\n- Ask \"What do you do?\" and let them talk. Let them ask the people in the scene questions. Each person (NPC) has their own Journal page with how they talk and what they know.\n- When a hero tries something that could fail, ask for a roll. Pick the skill that fits and a number to beat (the DC):\n\n- Easy: DC 10. Medium: DC 15. Hard: DC 20. Nearly impossible: DC 25.\n- If it can't fail, don't roll. Just say yes.\n- If it can't succeed, don't roll. Just say no and explain why.\n- On the PARTY tab, ASK FOR A ROLL makes all the players roll at once (great for Perception).\n\nTIP: When you don't know what an NPC would say, make them say what a normal, scared fisherman would say. That is almost always right in this town.\n\n## Running a fight (the app does the hard part)\n\n- When the story reaches a fight, the page has a button: SET UP THIS FIGHT. Press it.\n- The app puts the heroes and monsters into the INITIATIVE tab, rolls the monsters' initiative, opens the right battle map and puts everyone on it.\n- Ask the players to roll initiative and tell you the number. Click their number in the list and type it in.\n- Press START COMBAT. The app shows whose turn it is, here, on the players' screens and on the TV.\n- On a hero's turn: they say what they do and roll. If they hit a monster, press DAMAGE on that monster and type the number.\n- On a monster's turn: its attacks open up under its name in the list (click the little arrow if they don't). Press an attack and the app rolls it for you. Compare the attack total to the hero's AC (Armour Class). Equal or higher hits. Tell the player how much damage they take.\n- Press NEXT TURN. Repeat.\n- When the monsters are all down (or run away or give up), press END COMBAT.\n\nTIP: Monsters do not have to fight to the death. Scared or beaten monsters surrender or run. That is a good way to end a fight that is dragging on.\n\nTIP: If the heroes are about to lose badly, you may quietly make a monster make a bad choice. The goal is a great story, not a dead party. If a hero drops to 0 hit points, they make death saving throws. Sister Mirela can heal them, and she has Revivify for real emergencies.\n\n## Treasure and experience\n\nSome pages have a button: ADD THIS TREASURE TO THE PARTY LOOT. Press it when the heroes find the treasure. Then, on the PARTY tab, the loot panel lets you hand items to heroes and split the gold and XP.\n\n## If the players go off the script\n\nThey will. That is the fun part. The town, the people and the monster's plan are all described in the Journal, so you can work out what would happen. Three good tricks:\n\n- Say \"Yes, and...\" to good ideas. Let clever plans work.\n- If they skip something important, let another NPC tell them about it later.\n- If you need a minute to think, call a 5-minute snack break. Every DM does it.",
+    "body": "## Welcome, new Dungeon Master\n\nYou have never run a game before. That is fine. This adventure is written so you can read it out loud, page by page, and the app does the maths for you. Your players already know how to play their heroes. Your job is only three things:\n\n- Describe what the heroes see and hear (the boxes marked READ THIS OUT LOUD do that for you).\n- Ask the players \"What do you do?\"\n- Decide what happens. When you are not sure, ask for a dice roll.\n\nThat is the whole job. Nobody expects a perfect game. If you forget a rule, make a call, say \"we'll check it later\", and keep going. Keeping the game moving is more important than getting a rule exactly right.\n\n## The story in one paragraph\n\nThe heroes are four friends who were all raised by the Order of the Lantern, a temple in the city of Varrow. The order built a holy lighthouse in the fishing town of Saltmere long ago. For three weeks that lighthouse has burned GREEN instead of white. Ships wreck on the rocks and townsfolk sleepwalk into the sea at night. The cause is an ancient sea monster (an aboleth) that has woken in a cave under the cliff. It has taken over the mind of Brother Calder, the kind old priest of Saltmere, and used him to poison the lighthouse. The heroes find out what is going on, free the town, relight the true Lantern and kill the monster in its lair.\n\n## How long does it take?\n\nAbout two evenings of 3 to 4 hours, or one long day. Pages 1 to 5 make a good first session. Pages 6 to 9 make the second.\n\n## Before game night (do this once, about 30 minutes)\n\n- Read pages 1 to 9 in this Journal, in order. You do not need to remember them. You just need to know roughly what happens.\n- Look at the ENCOUNTERS tab. The four fights are already set up there, with the right monsters and their own battle map.\n- Give each player one of the four heroes: Torvald (fighter), Sister Mirela (cleric, the healer), Pip (rogue) and Ithrael (wizard). Every hero has a short backstory and \"how to play\" note in their sheet notes. A brand-new player is happiest with Torvald.\n- If your players use their own PCs, they open Mead Hall, press JOIN A GAME on the Characters screen, and pick their hero from your list once you are hosting. Nothing to set up on their side. If everyone shares your PC, the heroes are already here.\n- Optional: on the Characters screen use the menu on each hero to print their sheet.\n\n## At the table: setting up (5 minutes)\n\n- PARTY tab: press HOST ON WI-FI if players have their own PCs, and they join from their dashboards. If not, tick the four heroes.\n- If you have a TV or projector: BATTLE tab, then SHOW ON TV, and drag that window onto the TV. It only ever shows what the players are allowed to see.\n- Open this Journal on page 1 and start reading.\n\n## Running a scene (the talking parts)\n\n- Read the box out loud.\n- Ask \"What do you do?\" and let them talk. Let them ask the people in the scene questions. Each person (NPC) has their own Journal page with how they talk and what they know.\n- When a hero tries something that could fail, ask for a roll. Pick the skill that fits and a number to beat (the DC):\n\n- Easy: DC 10. Medium: DC 15. Hard: DC 20. Nearly impossible: DC 25.\n- If it can't fail, don't roll. Just say yes.\n- If it can't succeed, don't roll. Just say no and explain why.\n- On the PARTY tab, ASK FOR A ROLL makes all the players roll at once (great for Perception).\n\nTIP: When you don't know what an NPC would say, make them say what a normal, scared fisherman would say. That is almost always right in this town.\n\n## Running a fight (the app does the hard part)\n\n- When the story reaches a fight, the page has a button: SET UP THIS FIGHT. Press it.\n- The app puts the heroes and monsters into the INITIATIVE tab, rolls the monsters' initiative, opens the right battle map and puts everyone on it.\n- Ask the players to roll initiative and tell you the number. Click their number in the list and type it in.\n- Press START COMBAT. The app shows whose turn it is, here, on the players' screens and on the TV.\n- On a hero's turn: players on their own PCs pick their target at the top of their Combat tab. When they roll to hit, the app checks it against the monster's AC and tells them HIT or MISS, and their damage comes off the monster by itself. Players sharing your PC tell you their roll: press the minus button on the monster and type the damage.\n- On a monster's turn: its attacks open up under its name in the list (click the little arrow if they don't). Press the attack (it says Attack +5 or similar), pick who it attacks, and the app does the rest: it rolls, checks the hero's AC, and takes the damage off the hero. The hero's player sees it on their screen, and the TV shows what happened.\n- Made a mistake? Every hit pops up with an UNDO button, and the Recent hits panel on the INITIATIVE tab lets you UNDO or EDIT the last few.\n- Fireball and other area spells: put a spell area on the BATTLE tab, then press HIT THEM next to it. The app rolls the damage and everyone's saving throws.\n- Press NEXT TURN. Repeat.\n- When the monsters are all down (or run away or give up), press END COMBAT.\n\nTIP: Monsters do not have to fight to the death. Scared or beaten monsters surrender or run. That is a good way to end a fight that is dragging on.\n\nTIP: If the heroes are about to lose badly, you may quietly make a monster make a bad choice. The goal is a great story, not a dead party. If a hero drops to 0 hit points, they make death saving throws. Sister Mirela can heal them, and she has Revivify for real emergencies.\n\n## Treasure and experience\n\nSome pages have a button: ADD THIS TREASURE TO THE PARTY LOOT. Press it when the heroes find the treasure. Then, on the PARTY tab, the loot panel lets you hand items to heroes and split the gold and XP.\n\n## When the night is over\n\nPress END SESSION at the top of the DM screen. Tick who was there and write a line or two about what happened. The app saves a copy of everything, writes a session page in the Journal and starts the next session. Heroes whose players couldn't come go on a side quest and still get XP and treasure. Next time you open the campaign, a \"Previously on...\" recap pops up that you can read out or send to everyone.\n\n## Clocks and clues\n\nThe NOTES tab has a clock for the spring tide (the aboleth escapes when it fills) and a list of the clues the heroes can find. Fill one box of the clock each morning and each evening. Tick clues as the heroes find them so you know what they still don't know.\n\n## If the players go off the script\n\nThey will. That is the fun part. The town, the people and the monster's plan are all described in the Journal, so you can work out what would happen. Three good tricks:\n\n- Say \"Yes, and...\" to good ideas. Let clever plans work.\n- If they skip something important, let another NPC tell them about it later.\n- If you need a minute to think, call a 5-minute snack break. Every DM does it.",
     "status": "open",
     "links": [
      "sa-overview",
@@ -683,7 +683,13 @@
      "sa-2",
      "sa-loc-saltmere"
     ],
-    "created": "2026-12-10"
+    "created": "2026-12-10",
+    "fields": {
+     "attitude": "friendly",
+     "voice": "Fast and plain. Apologises a lot. Squeezes your hand with both of hers.",
+     "knows": "The light went green 3 weeks ago; 9 people gone; wreckers on the cliff road; Calder locked her out.",
+     "wants": "Her town safe. Her nephew Jory back (he is one of the drowned)."
+    }
    },
    {
     "id": "sa-npc-bram",
@@ -694,7 +700,13 @@
     "links": [
      "sa-1"
     ],
-    "created": "2026-12-10"
+    "created": "2026-12-10",
+    "fields": {
+     "attitude": "friendly",
+     "voice": "Deep voice, sailor sayings (\"Calm seas, friend\"), touches the horseshoe over the bar for luck.",
+     "knows": "Maren died 5 weeks ago, Tamsin vanished the same night, Calder took over the lamp, drowned men on the pier at midnight.",
+     "wants": "Customers back, and for the dead to stop walking."
+    }
    },
    {
     "id": "sa-npc-pell",
@@ -706,7 +718,13 @@
      "sa-2",
      "sa-6"
     ],
-    "created": "2026-12-10"
+    "created": "2026-12-10",
+    "fields": {
+     "attitude": "friendly",
+     "voice": "Quick, cheeky, says \"ain't\" a lot, grins at everyone.",
+     "knows": "Saw a grey-robed man carry someone to the sunken chapel at low tide. Knows the tides.",
+     "wants": "To be believed. And maybe a copper or two."
+    }
    },
    {
     "id": "sa-npc-calder",
@@ -719,7 +737,13 @@
      "sa-npc-ommuthra",
      "sa-overview"
     ],
-    "created": "2026-12-10"
+    "created": "2026-12-10",
+    "fields": {
+     "attitude": "hostile",
+     "voice": "Gentle and kind, even while fighting. Weeps. \"The Deep is kind. The Deep remembers.\"",
+     "knows": "Everything: Maren, Tamsin, the green oil, the wreckers, the spring tide.",
+     "wants": "To be stopped. The aboleth wants the opposite."
+    }
    },
    {
     "id": "sa-npc-maren",
@@ -731,7 +755,13 @@
      "sa-5",
      "sa-npc-tamsin"
     ],
-    "created": "2026-12-10"
+    "created": "2026-12-10",
+    "fields": {
+     "attitude": "neutral",
+     "voice": "Old, cracked and angry. Calls everyone \"girl\" or \"boy\".",
+     "knows": "Calder pushed her. Tamsin is in the chapel. The lamp needs the Saint's Wick and blessed oil.",
+     "wants": "Tamsin safe. Her light back."
+    }
    },
    {
     "id": "sa-npc-tamsin",
@@ -755,7 +785,13 @@
     "links": [
      "sa-4"
     ],
-    "created": "2026-12-10"
+    "created": "2026-12-10",
+    "fields": {
+     "attitude": "hostile",
+     "voice": "Bright and cheerful, which is creepy. \"The Deep says go home.\"",
+     "knows": "Only pieces once freed: a priest in grey gave them green charms.",
+     "wants": "(Under control) to keep everyone away from the lighthouse."
+    }
    },
    {
     "id": "sa-npc-ommuthra",
@@ -768,7 +804,13 @@
      "sa-overview",
      "sa-loc-grotto"
     ],
-    "created": "2026-12-10"
+    "created": "2026-12-10",
+    "fields": {
+     "attitude": "hostile",
+     "voice": "Inside your head, slow, deep and enormous. Calls the heroes \"little lights\". Loves to say \"I remember\".",
+     "knows": "Everything that ever happened to it, for thousands of years.",
+     "wants": "To reach the open sea at the spring tide with the town as its slaves."
+    }
    },
    {
     "id": "sa-loc-saltmere",
@@ -882,6 +924,51 @@
    }
   ],
   "tables": [],
+  "clocks": [
+   {
+    "id": "sa-clock-tide",
+    "name": "The spring tide (the aboleth escapes)",
+    "size": 6,
+    "filled": 0
+   }
+  ],
+  "clues": [
+   {
+    "id": "sa-clue-1",
+    "text": "The Lantern was built to keep \"the deep things\" asleep.",
+    "found": false
+   },
+   {
+    "id": "sa-clue-2",
+    "text": "A man in grey robes carried someone to the sunken chapel (Pell).",
+    "found": false
+   },
+   {
+    "id": "sa-clue-3",
+    "text": "The drowned wear green charms of hardened aboleth slime.",
+    "found": false
+   },
+   {
+    "id": "sa-clue-4",
+    "text": "Calder's letter: keep the road closed until the spring tide.",
+    "found": false
+   },
+   {
+    "id": "sa-clue-5",
+    "text": "Maren: Calder pushed her, and something old is \"in\" him.",
+    "found": false
+   },
+   {
+    "id": "sa-clue-6",
+    "text": "Relighting the lamp needs the Saint's Wick and blessed oil.",
+    "found": false
+   },
+   {
+    "id": "sa-clue-7",
+    "text": "A stair behind the chapel altar leads down to the grotto.",
+    "found": false
+   }
+  ],
   "maps": [],
   "battleMaps": [
    {
