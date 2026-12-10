@@ -176,7 +176,12 @@ void main() {
     expect(s.spellSlots.take(2), [4, 2]);
     expect(s.cantripsAllowed, 2);
     expect(s.spellsAllowed, 4);
-    expect(s.classSpellList.map((x) => x.name), containsAll(['Pebble Shot', 'Stone Rain', 'Mend Stone', 'Fireball']));
+    // Level 3 geomancer has level 2 slots: only cantrips and level 1-2 spells to learn.
+    expect(s.classSpellList.map((x) => x.name), containsAll(['Pebble Shot', 'Mend Stone']));
+    expect(s.classSpellList.any((x) => x.name == 'Stone Rain'), isFalse);
+    c.level = 5;
+    expect(Sheet(c).classSpellList.map((x) => x.name), containsAll(['Stone Rain', 'Fireball']));
+    c.level = 3;
     expect(s.classFeatures.map((f) => f.name), contains('Granite Skin'));
     expect(s.skillProfs, containsAll(['athletics', 'survival']));
     expect(s.resources['Tremor']?.max, 2);

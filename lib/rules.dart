@@ -757,7 +757,7 @@ class Sheet {
       if (sub == null) continue;
       final picked = {
         for (final slot in choiceSlots)
-          if (slot.part == p) ...picksFor(slot),
+          if (slot.part.cls.id == p.cls.id) ...picksFor(slot),
       };
       for (final g in sub.spells) {
         if (g.level > p.level) continue;
