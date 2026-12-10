@@ -5,6 +5,7 @@ import '../../widgets/game.dart';
 import 'campaign.dart';
 
 const journalKinds = {
+  'adventure': ('Adventure', Icons.auto_stories),
   'session': ('Sessions', Icons.event_note),
   'npc': ('NPCs', Icons.person),
   'location': ('Locations', Icons.place),
@@ -17,7 +18,10 @@ const journalKinds = {
 class JournalTab extends StatefulWidget {
   final Campaign camp;
   final void Function(VoidCallback) update;
-  const JournalTab({super.key, required this.camp, required this.update});
+
+  /// Sets up a planned encounter (from a SET UP THIS FIGHT button).
+  final void Function(PlannedEncounter)? onFight;
+  const JournalTab({super.key, required this.camp, required this.update, this.onFight});
 
   @override
   State<JournalTab> createState() => _JournalTabState();
@@ -29,7 +33,18 @@ class _JournalTabState extends State<JournalTab> {
   String search = '';
   int version = 0;
 
+  /// Adventure pages being edited instead of read.
+  final editing = <String>{};
+
   Campaign get camp => widget.camp;
+
+  @override
+  void initState() {
+    super.initState();
+    // Open on the first adventure page (the "start here" page of a starter adventure).
+    final pages = camp.journal.where((e) => e.kind == 'adventure').toList()..sort((a, b) => a.title.compareTo(b.title));
+    if (pages.isNotEmpty) selectedId = pages.first.id;
+  }
 
   void _new(String kind) {
     final e = JournalEntry(kind: kind, title: kind == 'session' ? 'Session ${camp.session}' : '');
@@ -126,18 +141,29 @@ class _JournalTabState extends State<JournalTab> {
           version++;
         });
     return ListView(padding: const EdgeInsets.all(16), children: [
+      if (e.kind == 'adventure' && !editing.contains(e.id))
+        _reader(e)
+      else
       GamePanel(
-        trailing: TextButton.icon(
-          onPressed: () => widget.update(() {
-            for (final x in camp.journal) {
-              x.links.remove(e.id);
-            }
-            camp.journal.remove(e);
-            selectedId = null;
-          }),
-          icon: const Icon(Icons.delete_outline),
-          label: const Text('DELETE'),
-        ),
+        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+          if (e.kind == 'adventure')
+            TextButton.icon(
+              onPressed: () => setState(() => editing.remove(e.id)),
+              icon: const Icon(Icons.auto_stories),
+              label: const Text('READ'),
+            ),
+          TextButton.icon(
+            onPressed: () => widget.update(() {
+              for (final x in camp.journal) {
+                x.links.remove(e.id);
+              }
+              camp.journal.remove(e);
+              selectedId = null;
+            }),
+            icon: const Icon(Icons.delete_outline),
+            label: const Text('DELETE'),
+          ),
+        ]),
         title: journalKinds[e.kind]?.$1 ?? 'Page',
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
@@ -169,7 +195,7 @@ class _JournalTabState extends State<JournalTab> {
           TextFormField(
             key: ValueKey('jb-${e.id}-$version'),
             initialValue: e.body,
-            maxLines: 16,
+            maxLines: e.kind == 'adventure' ? 40 : 16,
             minLines: 8,
             decoration: const InputDecoration(hintText: 'Who they are, what happened, what the party knows...'),
             onChanged: (v) => widget.update(() => e.body = v),
@@ -210,5 +236,218 @@ class _JournalTabState extends State<JournalTab> {
         ]),
       ),
     ]);
+  }
+
+  // ---------- Reading an adventure page ----------
+
+  Widget _reader(JournalEntry e) {
+    return GamePanel(
+      title: 'Adventure',
+      trailing: TextButton.icon(
+        onPressed: () => setState(() {
+          editing.add(e.id);
+          version++;
+        }),
+        icon: const Icon(Icons.edit),
+        label: const Text('EDIT'),
+      ),
+      child: Align(
+        alignment: Alignment.topLeft,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 820),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(e.title, style: Theme.of(context).textTheme.headlineSmall),
+            const SizedBox(height: 12),
+            ..._blocks(e),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _blocks(JournalEntry e) {
+    final out = <Widget>[];
+    final lines = e.body.split('\n');
+    final para = <String>[];
+    final aloud = <String>[];
+    void flushPara() {
+      if (para.isEmpty) return;
+      out.add(Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: SelectableText(para.join(' '), style: const TextStyle(fontSize: 15, height: 1.45)),
+      ));
+      para.clear();
+    }
+
+    void flushAloud() {
+      if (aloud.isEmpty) return;
+      // Blank '>' lines split the box into paragraphs.
+      final text = aloud.join('\n').split(RegExp(r'\n\s*\n')).map((p) => p.replaceAll('\n', ' ').trim()).join('\n\n');
+      out.add(Container(
+        width: double.infinity,
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+        decoration: const BoxDecoration(
+          color: RK.panelHigh,
+          border: Border(left: BorderSide(color: RK.red, width: 4)),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Row(children: [
+            Icon(Icons.record_voice_over, size: 16, color: RK.red),
+            SizedBox(width: 6),
+            Text('READ THIS OUT LOUD', style: TextStyle(color: RK.red, fontSize: 11, letterSpacing: 1.2, fontWeight: FontWeight.w700)),
+          ]),
+          const SizedBox(height: 6),
+          SelectableText(text, style: const TextStyle(fontSize: 16, height: 1.5, fontStyle: FontStyle.italic)),
+        ]),
+      ));
+      aloud.clear();
+    }
+
+    for (var i = 0; i < lines.length; i++) {
+      final raw = lines[i];
+      final line = raw.trim();
+      if (line.startsWith('>')) {
+        flushPara();
+        aloud.add(line.substring(1).trim());
+        continue;
+      }
+      flushAloud();
+      if (line.isEmpty) {
+        flushPara();
+      } else if (line.startsWith('## ')) {
+        flushPara();
+        out.add(Padding(
+          padding: const EdgeInsets.only(top: 8, bottom: 8),
+          child: Text(line.substring(3), style: Theme.of(context).textTheme.titleLarge?.copyWith(color: RK.red)),
+        ));
+      } else if (line.startsWith('- ')) {
+        flushPara();
+        out.add(Padding(
+          padding: const EdgeInsets.only(left: 6, bottom: 6),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Padding(padding: EdgeInsets.only(top: 7, right: 10), child: Icon(Icons.circle, size: 6, color: RK.grey)),
+            Expanded(child: SelectableText(line.substring(2), style: const TextStyle(fontSize: 15, height: 1.45))),
+          ]),
+        ));
+      } else if (line.startsWith('TIP:')) {
+        flushPara();
+        out.add(Container(
+          width: double.infinity,
+          margin: const EdgeInsets.only(bottom: 12),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(border: Border.all(color: RK.line), borderRadius: BorderRadius.circular(6)),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Icon(Icons.lightbulb_outline, size: 18, color: Color(0xFFF9A825)),
+            const SizedBox(width: 10),
+            Expanded(child: SelectableText(line.substring(4).trim(), style: const TextStyle(fontSize: 14, height: 1.4))),
+          ]),
+        ));
+      } else if (line.startsWith('@fight ')) {
+        flushPara();
+        out.add(_fightButton(line.substring(7).trim()));
+      } else if (line.startsWith('@loot ')) {
+        flushPara();
+        out.add(_lootButton(e, i, line.substring(6)));
+      } else {
+        para.add(line);
+      }
+    }
+    flushAloud();
+    flushPara();
+    return out;
+  }
+
+  Widget _fightButton(String id) {
+    final enc = camp.encounters.where((x) => x.id == id).firstOrNull;
+    if (enc == null) {
+      return const Padding(
+        padding: EdgeInsets.only(bottom: 12),
+        child: Text('(This fight was deleted from the Encounters tab.)', style: TextStyle(color: RK.grey)),
+      );
+    }
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: RK.redDark.withValues(alpha: 0.35),
+        border: Border.all(color: RK.red),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Row(children: [
+        const Icon(Icons.sports_martial_arts, color: RK.red),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(enc.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+            Text('Press the button when the fight starts. It sets up initiative and the battle map for you.',
+                style: const TextStyle(color: RK.grey, fontSize: 12)),
+          ]),
+        ),
+        const SizedBox(width: 12),
+        FilledButton.icon(
+          onPressed: widget.onFight == null ? null : () => widget.onFight!(enc),
+          icon: const Icon(Icons.play_arrow),
+          label: const Text('SET UP THIS FIGHT'),
+        ),
+      ]),
+    );
+  }
+
+  Widget _lootButton(JournalEntry e, int line, String spec) {
+    var gold = 0, xp = 0;
+    var items = <String>[];
+    final itemsAt = spec.indexOf('items=');
+    if (itemsAt >= 0) {
+      items = spec.substring(itemsAt + 6).split(';').map((x) => x.trim()).where((x) => x.isNotEmpty).toList();
+      spec = spec.substring(0, itemsAt);
+    }
+    for (final part in spec.split(RegExp(r'\s+'))) {
+      if (part.startsWith('gold=')) gold = int.tryParse(part.substring(5)) ?? 0;
+      if (part.startsWith('xp=')) xp = int.tryParse(part.substring(3)) ?? 0;
+    }
+    final key = '${e.id}:$line';
+    final done = camp.claimed.contains(key);
+    final what = [
+      if (gold > 0) '$gold gp',
+      if (xp > 0) '$xp XP',
+      ...items,
+    ].join(', ');
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(border: Border.all(color: const Color(0xFFF9A825)), borderRadius: BorderRadius.circular(6)),
+      child: Row(children: [
+        const Icon(Icons.diamond, color: Color(0xFFF9A825)),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Treasure and experience', style: TextStyle(fontWeight: FontWeight.w700)),
+            Text(what, style: const TextStyle(color: RK.grey, fontSize: 13)),
+          ]),
+        ),
+        const SizedBox(width: 12),
+        if (done)
+          const Text('ADDED TO THE LOOT', style: TextStyle(color: RK.grey))
+        else
+          OutlinedButton.icon(
+            onPressed: () {
+              widget.update(() {
+                camp.lootGold += gold;
+                camp.lootXp += xp;
+                camp.lootItems.addAll(items);
+                camp.claimed.add(key);
+                camp.addLog('loot', 'Found: $what.');
+              });
+              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                  content: Text('Added to the party loot. Hand it out on the PARTY tab (loot panel).')));
+            },
+            icon: const Icon(Icons.add),
+            label: const Text('ADD THIS TREASURE TO THE PARTY LOOT'),
+          ),
+      ]),
+    );
   }
 }

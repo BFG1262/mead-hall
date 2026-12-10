@@ -15,6 +15,47 @@ import 'campaign.dart';
 
 const _pcColours = [0xFF1E88E5, 0xFF43A047, 0xFF8E24AA, 0xFFF9A825, 0xFF00897B, 0xFF6D4C41, 0xFF3949AB, 0xFFD81B60];
 
+/// Puts a token on [m] for everyone in initiative who doesn't have one yet:
+/// heroes on the map's hero start squares (or down the left side), foes on
+/// the foe start squares (or down the right side). Returns how many it added.
+int placeInitiativeTokens(BattleMap m, Campaign camp, RuleSet content) {
+  var pcs = m.tokens.where((t) => t.kind == 'pc').length;
+  var foes = m.tokens.where((t) => t.kind != 'pc').length;
+  var added = 0;
+  for (final c in camp.combatants) {
+    if (m.tokens.any((t) => t.combatantId == c.id)) continue;
+    final mon = content.monsterById(c.monsterId);
+    final size = mon == null ? 1 : sizeSquares(mon.size);
+    final pc = c.kind == 'pc';
+    final starts = pc ? m.pcStart : m.foeStart;
+    final n = pc ? pcs : foes;
+    final (int, int) want;
+    if (n < starts.length) {
+      want = parseCell(starts[n]);
+    } else {
+      want = pc ? (1, 1 + n) : (m.cols - 1 - size, 1 + n);
+    }
+    final (x, y) = m.freeSpotNear(want.$1, want.$2, size);
+    m.tokens.add(MapToken(
+      name: c.name,
+      kind: c.kind,
+      combatantId: c.id,
+      characterId: c.characterId,
+      x: x,
+      y: y,
+      size: size,
+      color: pc ? _pcColours[pcs % _pcColours.length] : 0xFFC62828,
+    ));
+    if (pc) {
+      pcs++;
+    } else {
+      foes++;
+    }
+    added++;
+  }
+  return added;
+}
+
 /// Everything a viewer needs to draw [m] right now (the DM's full view).
 BattleView buildBattleView(Campaign camp, BattleMap m, RuleSet content, List<Character> party) {
   Combatant? combatantOf(MapToken t) {
@@ -142,31 +183,9 @@ class _BattleTabState extends State<BattleTab> {
   }
 
   void _addInitiativeTokens(BattleMap m) {
-    var pcs = 0, mons = 0;
-    _change(() {
-      for (final c in camp.combatants) {
-        if (m.tokens.any((t) => t.combatantId == c.id)) continue;
-        final mon = widget.content.monsterById(c.monsterId);
-        final size = mon == null ? 1 : sizeSquares(mon.size);
-        final (x, y) = c.kind == 'pc' ? m.freeSpotNear(1, 1 + pcs, size) : m.freeSpotNear(m.cols - 1 - size, 1 + mons, size);
-        m.tokens.add(MapToken(
-          name: c.name,
-          kind: c.kind,
-          combatantId: c.id,
-          characterId: c.characterId,
-          x: x,
-          y: y,
-          size: size,
-          color: c.kind == 'pc' ? _pcColours[pcs % _pcColours.length] : 0xFFC62828,
-        ));
-        if (c.kind == 'pc') {
-          pcs++;
-        } else {
-          mons++;
-        }
-      }
-    });
-    if (pcs + mons == 0) _snack('Everyone in initiative already has a token. Add creatures on the Initiative tab first.');
+    var added = 0;
+    _change(() => added = placeInitiativeTokens(m, camp, widget.content));
+    if (added == 0) _snack('Everyone in initiative already has a token. Add creatures on the Initiative tab first.');
   }
 
   Future<void> _addToken(BattleMap m) async {

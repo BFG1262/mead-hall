@@ -117,16 +117,21 @@ class PlannedEncounter {
 
   /// monsterId -> how many.
   Map<String, int> monsters;
-  PlannedEncounter({String? id, this.name = 'New encounter', this.notes = '', Map<String, int>? monsters})
+
+  /// Battle map opened (with everyone placed on it) when the fight starts.
+  String? battleMapId;
+  PlannedEncounter({String? id, this.name = 'New encounter', this.notes = '', Map<String, int>? monsters, this.battleMapId})
       : id = id ?? newId(),
         monsters = monsters ?? {};
 
-  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'notes': notes, 'monsters': monsters};
+  Map<String, dynamic> toJson() =>
+      {'id': id, 'name': name, 'notes': notes, 'monsters': monsters, 'battleMapId': battleMapId};
   factory PlannedEncounter.fromJson(Map<String, dynamic> j) => PlannedEncounter(
         id: j['id'] as String?,
         name: (j['name'] as String?) ?? 'Encounter',
         notes: (j['notes'] as String?) ?? '',
         monsters: (j['monsters'] as Map<String, dynamic>? ?? {}).map((k, v) => MapEntry(k, (v as num).toInt())),
+        battleMapId: j['battleMapId'] as String?,
       );
 }
 
@@ -307,6 +312,9 @@ class Campaign {
   List<String> lootItems;
   int lootXp;
 
+  /// Treasure buttons in adventure pages already pressed ("pageId:line").
+  List<String> claimed;
+
   Campaign({
     this.name = 'My campaign',
     this.rules = '2014',
@@ -326,7 +334,9 @@ class Campaign {
     this.lootGold = 0,
     List<String>? lootItems,
     this.lootXp = 0,
+    List<String>? claimed,
   })  : partyIds = partyIds ?? [],
+        claimed = claimed ?? [],
         combatants = combatants ?? [],
         encounters = encounters ?? [],
         log = log ?? [],
@@ -355,6 +365,7 @@ class Campaign {
         'lootGold': lootGold,
         'lootItems': lootItems,
         'lootXp': lootXp,
+        'claimed': claimed,
       };
 
   factory Campaign.fromJson(Map<String, dynamic> j) => Campaign(
@@ -378,6 +389,7 @@ class Campaign {
         lootGold: (j['lootGold'] as num?)?.toInt() ?? 0,
         lootItems: (j['lootItems'] as List?)?.map((e) => e.toString()).toList(),
         lootXp: (j['lootXp'] as num?)?.toInt() ?? 0,
+        claimed: (j['claimed'] as List?)?.map((e) => e.toString()).toList(),
       );
 
   static List<T> _list<T>(dynamic v, T Function(Map<String, dynamic>) f) =>

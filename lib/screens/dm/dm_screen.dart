@@ -5,6 +5,7 @@ import '../../content.dart';
 import '../../dice.dart';
 import '../../net/party_link.dart';
 import '../../rules.dart';
+import '../../starter.dart';
 import '../../storage.dart';
 import '../../theme.dart';
 import '../../widgets/game.dart';
@@ -257,6 +258,36 @@ class _DmScreenState extends State<DmScreen> with SingleTickerProviderStateMixin
     });
   }
 
+  /// Loads "The Drowned Lantern" and its four heroes in place of the campaign.
+  Future<void> _loadStarter() async {
+    final camp = campaign;
+    final hasWork = camp != null && (camp.journal.isNotEmpty || camp.encounters.isNotEmpty || camp.log.isNotEmpty);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('THE DROWNED LANTERN'),
+        content: SizedBox(
+          width: 460,
+          child: Text('A short starter adventure for a first-time DM, with four ready-made level 10 heroes, '
+              'four fights with their own battle maps, and every scene written out so you can read it out loud.\n\n'
+              '${hasWork ? 'This replaces your current campaign. A backup copy of it is saved first, in the Mead Hall folder.\n\n' : ''}'
+              'Your heroes are not touched. The four starter heroes are added next to them.'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('CANCEL')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('LOAD IT')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final backup = await Starter.loadAdventure();
+    await _load();
+    if (!mounted) return;
+    tabs.animateTo(6);
+    _snack('The Drowned Lantern is loaded. Start with the page "0. START HERE" in the Journal.'
+        '${backup == null ? '' : ' Your old campaign was saved as ${backup.split(Platform.pathSeparator).last}.'}');
+  }
+
   void _save() {
     final c = campaign;
     if (c != null) CampaignStorage.save(c.toJson());
@@ -334,6 +365,7 @@ class _DmScreenState extends State<DmScreen> with SingleTickerProviderStateMixin
               label: Text('LIVE ${addresses.isEmpty ? '' : addresses.first}:${host!.port} · '
                   '${host!.players.length} PLAYERS · STOP'),
             ),
+          TextButton.icon(onPressed: _loadStarter, icon: const Icon(Icons.auto_stories), label: const Text('STARTER ADVENTURE')),
           IconButton(tooltip: 'Reload heroes', onPressed: _load, icon: const Icon(Icons.refresh)),
           const SizedBox(width: 8),
         ],
@@ -374,7 +406,7 @@ class _DmScreenState extends State<DmScreen> with SingleTickerProviderStateMixin
                 ),
                 _monstersTab(),
                 LogTab(camp: camp, update: _update),
-                JournalTab(camp: camp, update: _update),
+                JournalTab(key: ObjectKey(camp), camp: camp, update: _update, onFight: (e) => _startEncounter(e, false)),
                 TablesTab(camp: camp, update: _update, onSend: host == null ? null : (t) => host!.handout(t)),
                 MapsTab(camp: camp, update: _update),
                 _notesTab(),
@@ -395,6 +427,19 @@ class _DmScreenState extends State<DmScreen> with SingleTickerProviderStateMixin
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        if (camp.journal.isEmpty && camp.encounters.isEmpty)
+          GamePanel(
+            title: 'Never been a DM before?',
+            highlight: true,
+            child: Row(children: [
+              const Expanded(
+                child: Text('Load the starter adventure, The Drowned Lantern. It comes with four ready-made level 10 '
+                    'heroes, the fights already set up, and a step-by-step guide to running your first game.'),
+              ),
+              const SizedBox(width: 12),
+              FilledButton.icon(onPressed: _loadStarter, icon: const Icon(Icons.auto_stories), label: const Text('LOAD THE STARTER ADVENTURE')),
+            ]),
+          ),
         GamePanel(
           title: 'Who is playing?',
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -581,8 +626,16 @@ class _DmScreenState extends State<DmScreen> with SingleTickerProviderStateMixin
       camp.addLog('note', 'Encounter ready: ${e.name}.');
     });
     _rollMonsterInitiative();
+    final map = camp.battleMaps.where((m) => m.id == e.battleMapId).firstOrNull;
+    if (map != null) {
+      _update(() {
+        camp.activeBattleId = map.id;
+        placeInitiativeTokens(map, camp, content);
+      });
+    }
     tabs.animateTo(2);
-    _snack('${e.name} is in the initiative list. Players roll their initiative, then press START COMBAT.');
+    _snack('${e.name} is in the initiative list${map == null ? '' : ' and everyone is on the "${map.name}" battle map'}. '
+        'Players roll their initiative, then press START COMBAT.');
   }
 
   void _endCombat() {

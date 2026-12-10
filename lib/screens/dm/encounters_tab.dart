@@ -144,6 +144,21 @@ class _EncountersTabState extends State<EncountersTab> {
             decoration: const InputDecoration(labelText: 'Notes (where, tactics, treasure)'),
             onChanged: (v) => widget.update(() => e.notes = v),
           ),
+          const SizedBox(height: 8),
+          Row(children: [
+            const Text('Battle map: '),
+            const SizedBox(width: 8),
+            DropdownButton<String?>(
+              value: camp.battleMaps.any((m) => m.id == e.battleMapId) ? e.battleMapId : null,
+              items: [
+                const DropdownMenuItem<String?>(value: null, child: Text('None')),
+                for (final m in camp.battleMaps) DropdownMenuItem<String?>(value: m.id, child: Text(m.name)),
+              ],
+              onChanged: (v) => widget.update(() => e.battleMapId = v),
+            ),
+          ]),
+          const Text('With a map picked, SEND TO INITIATIVE also opens it and puts everyone on it.',
+              style: TextStyle(color: RK.grey, fontSize: 12)),
         ]),
       ),
       GamePanel(

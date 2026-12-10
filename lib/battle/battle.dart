@@ -151,6 +151,10 @@ class BattleMap {
   /// A player's move waiting for the DM: token id, x, y.
   Map<String, dynamic>? pending;
 
+  /// Squares where heroes and foes are placed when a fight starts (cell keys).
+  List<String> pcStart;
+  List<String> foeStart;
+
   BattleMap({
     String? id,
     this.name = 'Battle map',
@@ -165,7 +169,11 @@ class BattleMap {
     Set<String>? revealed,
     this.approveMoves = false,
     this.pending,
+    List<String>? pcStart,
+    List<String>? foeStart,
   })  : id = id ?? _id(),
+        pcStart = pcStart ?? [],
+        foeStart = foeStart ?? [],
         walls = walls ?? {},
         difficult = difficult ?? {},
         tokens = tokens ?? [],
@@ -186,6 +194,8 @@ class BattleMap {
         'revealed': revealed.toList(),
         'approveMoves': approveMoves,
         'pending': pending,
+        'pcStart': pcStart,
+        'foeStart': foeStart,
       };
 
   factory BattleMap.fromJson(Map<String, dynamic> j) => BattleMap(
@@ -202,6 +212,8 @@ class BattleMap {
         revealed: ((j['revealed'] as List?) ?? []).map((e) => e.toString()).toSet(),
         approveMoves: (j['approveMoves'] as bool?) ?? false,
         pending: j['pending'] as Map<String, dynamic>?,
+        pcStart: ((j['pcStart'] as List?) ?? []).map((e) => e.toString()).toList(),
+        foeStart: ((j['foeStart'] as List?) ?? []).map((e) => e.toString()).toList(),
       );
 
   MapToken? tokenById(String? id) {

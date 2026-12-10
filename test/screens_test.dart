@@ -2,6 +2,7 @@
 // checked without a Windows PC. Run with:
 //   flutter test --update-goldens test/screens_test.dart
 // The images land in test/goldens/.
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -226,5 +227,41 @@ void main() {
       ..classId = 'geomancer'
       ..backgroundId = 'pk-id_test_background_quarry_worker';
     return shot(t, BuilderScreen(existing: c), 'builder-species-2014-pack', tap: 'SPECIES');
+  });
+
+  // The starter adventure. Runs last: it replaces the test campaign.
+  testWidgets('starter adventure', (t) async {
+    await t.runAsync(() async {
+      final data = jsonDecode(File('assets/starter/starter.json').readAsStringSync()) as Map<String, dynamic>;
+      for (final h in data['heroes'] as List) {
+        await Storage.save(Character.fromJson(h as Map<String, dynamic>));
+      }
+      await CampaignStorage.save(data['campaign'] as Map<String, dynamic>);
+    });
+    await shot(t, const DmScreen(), 'starter-journal', tap: 'JOURNAL');
+    await t.tap(find.text('3. Midnight on the docks (FIGHT 1)').first);
+    await t.pump(const Duration(milliseconds: 400));
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/starter-scene.png'));
+    final setUp = find.text('SET UP THIS FIGHT').first;
+    await t.ensureVisible(setUp);
+    await t.pump(const Duration(milliseconds: 300));
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/starter-fight-button.png'));
+    await t.tap(setUp);
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+    await t.pump(const Duration(milliseconds: 800));
+    await t.pump(const Duration(milliseconds: 800));
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/starter-initiative.png'));
+    await t.tap(find.text('BATTLE').first);
+    await t.pump(const Duration(milliseconds: 600));
+    await t.pump(const Duration(milliseconds: 600));
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/starter-battle.png'));
+  });
+  testWidgets('starter party tab', (t) => shot(t, const DmScreen(), 'starter-party'));
+  testWidgets('starter fighter', (t) async {
+    late Character c;
+    await t.runAsync(() async {
+      c = (await Storage.loadAll()).firstWhere((x) => x.id == 'starter-torvald');
+    });
+    await shot(t, DashboardScreen(character: c), 'starter-torvald');
   });
 }

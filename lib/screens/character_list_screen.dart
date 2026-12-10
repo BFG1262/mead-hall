@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../character.dart';
 import '../rules.dart';
+import '../starter.dart';
 import '../storage.dart';
 import '../theme.dart';
 import '../widgets/game.dart';
@@ -60,6 +61,17 @@ class _CharacterListScreenState extends State<CharacterListScreen> {
       await Storage.delete(c);
       await _load();
     }
+  }
+
+  /// The four level 10 heroes from the starter adventure, The Drowned Lantern.
+  Future<void> _addStarters() async {
+    final n = await Starter.addHeroes();
+    await _load();
+    if (!mounted) return;
+    _snack(n == 0
+        ? 'The starter heroes are already here.'
+        : 'Added $n starter hero${n == 1 ? '' : 'es'}: Torvald, Sister Mirela, Pip and Ithrael. They are level 10, '
+            'ready for The Drowned Lantern.');
   }
 
   void _snack(String t) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
@@ -126,6 +138,7 @@ class _CharacterListScreenState extends State<CharacterListScreen> {
     return GameScaffold(
       title: 'Your heroes',
       actions: [
+        TextButton.icon(onPressed: _addStarters, icon: const Icon(Icons.groups), label: const Text('ADD THE STARTER HEROES')),
         TextButton.icon(onPressed: _import, icon: const Icon(Icons.file_open), label: const Text('IMPORT HERO')),
         const SizedBox(width: 8),
       ],
