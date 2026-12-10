@@ -116,7 +116,7 @@ class _LevelUpScreenState extends State<LevelUpScreen> {
     final slotsText = [
       for (var i = 0; i < 9; i++)
         if (i < a.spellSlots.length && a.spellSlots[i] > (i < b.spellSlots.length ? b.spellSlots[i] : 0))
-          'level ${i + 1}: ${i < b.spellSlots.length ? b.spellSlots[i] : 0} → ${a.spellSlots[i]}',
+          'level ${i + 1}: ${i < b.spellSlots.length ? b.spellSlots[i] : 0} to ${a.spellSlots[i]}',
     ];
     final todo = a.problems;
     return GameScaffold(
@@ -125,7 +125,7 @@ class _LevelUpScreenState extends State<LevelUpScreen> {
         GamePanel(
           highlight: true,
           child: Row(children: [
-            Text('LEVEL ${before.level}  →  ${before.level + 1}',
+            Text('LEVEL ${before.level} to ${before.level + 1}',
                 style: const TextStyle(fontFamily: titleFont, fontSize: 28, fontWeight: FontWeight.w700)),
             const Spacer(),
             if (before.xp > 0) Text('${before.xp} XP', style: const TextStyle(color: RK.grey)),
@@ -138,14 +138,14 @@ class _LevelUpScreenState extends State<LevelUpScreen> {
               value: '',
               groupValue: target,
               onChanged: (v) => setState(() => target = v ?? ''),
-              title: Text('${b.charClass?.name ?? '?'} ${b.primaryLevel} → ${b.primaryLevel + 1}'),
+              title: Text('${b.charClass?.name ?? '?'} ${b.primaryLevel} to ${b.primaryLevel + 1}'),
             ),
             for (final e in before.extraClasses)
               RadioListTile<String>(
                 value: e.classId,
                 groupValue: target,
                 onChanged: (v) => setState(() => target = v ?? ''),
-                title: Text('${content.classById(e.classId)?.name ?? e.classId} ${e.level} → ${e.level + 1}'),
+                title: Text('${content.classById(e.classId)?.name ?? e.classId} ${e.level} to ${e.level + 1}'),
               ),
             if (others.isNotEmpty)
               Row(children: [
@@ -186,22 +186,22 @@ class _LevelUpScreenState extends State<LevelUpScreen> {
                 ),
             ]),
             const SizedBox(height: 8),
-            Text('Max HP ${b.maxHp} → ${a.maxHp}', style: Theme.of(context).textTheme.titleMedium),
+            Text('Max HP ${b.maxHp} to ${a.maxHp}', style: Theme.of(context).textTheme.titleMedium),
           ]),
         ),
         GamePanel(
           title: '3. What you get',
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            if (a.profBonus > b.profBonus) Text('Proficiency bonus ${signed(b.profBonus)} → ${signed(a.profBonus)}'),
+            if (a.profBonus > b.profBonus) Text('Proficiency bonus ${signed(b.profBonus)} to ${signed(a.profBonus)}'),
             if (slotsText.isNotEmpty) Text('Spell slots: ${slotsText.join(', ')}'),
-            if (a.cantripsAllowed > b.cantripsAllowed) Text('Cantrips: ${b.cantripsAllowed} → ${a.cantripsAllowed}'),
-            if (a.spellsAllowed > b.spellsAllowed) Text('${a.spellListLabel}: ${b.spellsAllowed} → ${a.spellsAllowed}'),
+            if (a.cantripsAllowed > b.cantripsAllowed) Text('Cantrips: ${b.cantripsAllowed} to ${a.cantripsAllowed}'),
+            if (a.spellsAllowed > b.spellsAllowed) Text('${a.spellListLabel}: ${b.spellsAllowed} to ${a.spellsAllowed}'),
             if (a.usesSpellbook && a.spellbookFree > b.spellbookFree)
               Text('Spellbook: copy ${a.spellbookFree - b.spellbookFree} new wizard spells in for free'),
             if (a.attacksPerAction > b.attacksPerAction) Text('Attacks per Attack action: ${a.attacksPerAction}'),
             for (final e in a.resources.entries)
               if ((b.resources[e.key]?.max ?? 0) < e.value.max)
-                Text('${e.key}: ${b.resources[e.key]?.max ?? 0} → ${e.value.max} per ${e.value.rest} rest'),
+                Text('${e.key}: ${b.resources[e.key]?.max ?? 0} to ${e.value.max} per ${e.value.rest} rest'),
             const SizedBox(height: 8),
             if (newFeatures.isEmpty) const Text('No new class features at this level.', style: TextStyle(color: RK.grey)),
             for (final f in newFeatures)

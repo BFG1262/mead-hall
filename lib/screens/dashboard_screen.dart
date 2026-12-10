@@ -633,7 +633,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           const SizedBox(height: 6),
           Row(children: [
             Text('Hit Dice  ', style: const TextStyle(fontFamily: titleFont, fontWeight: FontWeight.w700)),
-            Flexible(child: Text('$_hitDiceLeft of ${c.level}  (${sh.hitDiceLabel})', overflow: TextOverflow.ellipsis)),
+            Flexible(child: Text('$_hitDiceLeft/${c.level} · ${sh.hitDiceLabel}', overflow: TextOverflow.ellipsis)),
             const Spacer(),
             TextButton(
               onPressed: _hitDiceLeft > 0 ? _spendHitDie : null,
