@@ -283,6 +283,7 @@ class Sheet {
       }
     }
     if (parts.isEmpty) total = 8 + con + (c.level - 1) * (5 + con);
+    total += c.hpAdjust;
     if (hasTrait('Dwarven Toughness')) total += c.level;
     for (final p in parts) {
       if (p.subclass?.features.any((f) => f.name == 'Draconic Resilience' && f.level <= p.level) ?? false) {
@@ -861,6 +862,44 @@ class Sheet {
     final count = int.parse(b.group(1)!) + int.parse(u.group(1)!) * steps;
     return base.replaceFirst(RegExp(r'^\s*\d+d'), '${count}d');
   }
+
+  // ---------- Spellbook ----------
+
+  /// Wizards copy spells into a spellbook and prepare some of them each day.
+  bool get usesSpellbook => levelIn('wizard') > 0;
+
+  /// Spells in a wizard's book (the prepared ones are always in it too).
+  List<Spell> get spellbookSpells => [
+        for (final id in {...c.spellbook, ...c.spells.where((id) => content.spellById(id)?.classes.contains('wizard') ?? false)})
+          if (content.spellById(id) != null) content.spellById(id)!,
+      ];
+
+  /// Spells a wizard gets free in the book: 6 at level 1 and 2 more per level.
+  int get spellbookFree {
+    final w = levelIn('wizard');
+    return w == 0 ? 0 : 6 + 2 * (w - 1);
+  }
+
+  /// Casters who change their prepared spells after a long rest.
+  bool get preparesDaily =>
+      casterParts.any((p) => is2024 || p.cls.prepares || (p.row.prepared != null && p.castingSubclass == null));
+
+  // ---------- Wild Shape ----------
+
+  /// Highest beast CR and whether flying/swimming forms are allowed.
+  (num, bool, bool)? get wildShapeLimits {
+    final d = levelIn('druid');
+    if (d < 2) return null;
+    final moon = partOf('druid')?.subclass?.name.toLowerCase().contains('moon') ?? false;
+    num cr = d >= 8 ? 1 : (d >= 4 ? 0.5 : 0.25);
+    if (moon && !is2024) cr = d >= 6 ? d ~/ 3 : 1;
+    if (moon && is2024) cr = d >= 3 ? d ~/ 3 : cr;
+    final swim = d >= 4;
+    final fly = d >= 8;
+    return (cr, swim, fly);
+  }
+
+  Monster? get wildShape => content.monsterById(c.wildShapeId);
 
   // ---------- Multiclass checks ----------
 

@@ -12,7 +12,14 @@ import '../../widgets/roll_dialog.dart';
 import '../../widgets/roll_log.dart';
 import '../sheet_screen.dart';
 import 'campaign.dart';
+import 'encounters_tab.dart';
+import 'journal_tab.dart';
+import 'log_tab.dart';
+import 'loot_panel.dart';
+import 'maps_tab.dart';
+import 'monster_actions.dart';
 import 'monster_view.dart';
+import 'tables_tab.dart';
 
 /// DM mode: party overview, initiative tracker, monsters and notes.
 class DmScreen extends StatefulWidget {
@@ -22,7 +29,11 @@ class DmScreen extends StatefulWidget {
   State<DmScreen> createState() => _DmScreenState();
 }
 
-class _DmScreenState extends State<DmScreen> {
+class _DmScreenState extends State<DmScreen> with SingleTickerProviderStateMixin {
+  late final TabController tabs = TabController(length: 9, vsync: this);
+
+  /// Monsters whose actions are open in the initiative list.
+  final expanded = <String>{};
   Campaign? campaign;
   List<Character> characters = [];
   String monsterSearch = '';
@@ -47,6 +58,7 @@ class _DmScreenState extends State<DmScreen> {
   @override
   void dispose() {
     host?.changes.removeListener(_hostChanged);
+    tabs.dispose();
     super.dispose();
   }
 
@@ -79,7 +91,12 @@ class _DmScreenState extends State<DmScreen> {
   /// A player's initiative roll goes straight into the tracker.
   void _playerRolled(RollResult r) {
     final camp = campaign;
-    if (camp == null || !r.label.endsWith(': Initiative')) return;
+    if (camp == null) return;
+    if (r.natural == 20 && !r.label.endsWith(': Initiative')) {
+      final who = r.label.split(':').first;
+      _update(() => camp.addLog('crit', '$who rolled a natural 20 (${r.label.split(':').skip(1).join(':').trim()}).', source: who));
+    }
+    if (!r.label.endsWith(': Initiative')) return;
     final name = r.label.substring(0, r.label.length - ': Initiative'.length);
     for (final c in camp.combatants) {
       if (c.kind == 'pc' && c.name == name) {
@@ -205,7 +222,7 @@ class _DmScreenState extends State<DmScreen> {
       return const GameScaffold(title: 'Dungeon Master', body: Center(child: CircularProgressIndicator()));
     }
     return DefaultTabController(
-      length: 4,
+      length: 9,
       child: GameScaffold(
         title: 'Dungeon Master',
         actions: [
@@ -234,20 +251,37 @@ class _DmScreenState extends State<DmScreen> {
           IconButton(tooltip: 'Reload heroes', onPressed: _load, icon: const Icon(Icons.refresh)),
           const SizedBox(width: 8),
         ],
-        bottom: const TabBar(tabs: [
+        bottom: TabBar(controller: tabs, isScrollable: true, tabs: const [
           Tab(text: 'PARTY'),
+          Tab(text: 'ENCOUNTERS'),
           Tab(text: 'INITIATIVE'),
           Tab(text: 'MONSTERS'),
+          Tab(text: 'LOG'),
+          Tab(text: 'JOURNAL'),
+          Tab(text: 'TABLES'),
+          Tab(text: 'MAPS'),
           Tab(text: 'NOTES'),
         ]),
         body: Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Expanded(
-              child: TabBarView(children: [
+              child: TabBarView(controller: tabs, children: [
                 _partyTab(),
+                EncountersTab(
+                  camp: camp,
+                  content: content,
+                  partyLevels: [for (final ch in party) ch.level],
+                  update: _update,
+                  onStart: _startEncounter,
+                  onShowMonster: _showMonster,
+                ),
                 _initiativeTab(),
                 _monstersTab(),
+                LogTab(camp: camp, update: _update),
+                JournalTab(camp: camp, update: _update),
+                TablesTab(camp: camp, update: _update, onSend: host == null ? null : (t) => host!.handout(t)),
+                MapsTab(camp: camp, update: _update),
                 _notesTab(),
               ]),
             ),
@@ -303,6 +337,8 @@ class _DmScreenState extends State<DmScreen> {
           ]),
         ),
         Wrap(spacing: 12, runSpacing: 12, children: [for (final ch in party) _partyCard(ch)]),
+        const SizedBox(height: 12),
+        LootPanel(camp: camp, party: party, update: _update),
       ],
     );
   }
@@ -415,6 +451,176 @@ class _DmScreenState extends State<DmScreen> {
     _snack('Added $count ${m.name} to the encounter.');
   }
 
+  int _monsterHp(Monster m, bool roll) {
+    if (!roll) return m.hp;
+    try {
+      final expr = m.hitDice.contains('(') ? m.hitDice.split('(').last.replaceAll(')', '') : m.hitDice;
+      final r = appRoll('${m.name} HP', DiceExpr.parse(expr.replaceAll(' ', '')));
+      return r.total < 1 ? 1 : r.total;
+    } catch (_) {
+      return m.hp;
+    }
+  }
+
+  void _startEncounter(PlannedEncounter e, bool rollHp) {
+    final camp = campaign!;
+    _addParty();
+    _update(() {
+      e.monsters.forEach((id, n) {
+        final m = content.monsterById(id);
+        if (m == null) return;
+        final existing = camp.combatants.where((c) => c.monsterId == m.id).length;
+        for (var i = 0; i < n; i++) {
+          final hp = _monsterHp(m, rollHp);
+          camp.combatants.add(Combatant(
+            name: n + existing > 1 ? '${m.name} ${existing + i + 1}' : m.name,
+            kind: 'monster',
+            monsterId: m.id,
+            initMod: m.initiativeMod,
+            hp: hp,
+            maxHp: hp,
+            ac: m.ac,
+          ));
+        }
+      });
+      camp.addLog('note', 'Encounter ready: ${e.name}.');
+    });
+    _rollMonsterInitiative();
+    tabs.animateTo(2);
+    _snack('${e.name} is in the initiative list. Players roll their initiative, then press START COMBAT.');
+  }
+
+  void _endCombat() {
+    final camp = campaign!;
+    _update(() {
+      final defeated = camp.combatants.where((c) => c.kind == 'monster' && c.hp <= 0).length;
+      camp.addLog('end', 'Combat ended after ${camp.round} round${camp.round == 1 ? '' : 's'}'
+          '${defeated > 0 ? ', $defeated foe${defeated == 1 ? '' : 's'} down' : ''}.', amount: camp.round);
+      camp.combatants.removeWhere((c) => c.kind == 'monster');
+      for (final c in camp.combatants) {
+        c.timers.clear();
+      }
+      camp.round = 0;
+      camp.turn = 0;
+    });
+  }
+
+  /// Damage with who did it (defaults to whoever's turn it is).
+  Future<(int, String?)?> _askDamage(Combatant target) async {
+    final camp = campaign!;
+    final ctrl = TextEditingController();
+    final current = camp.round > 0 && camp.turn < camp.combatants.length ? camp.combatants[camp.turn] : null;
+    String? from = current != null && current.id != target.id ? current.name : null;
+    final res = await showDialog<(int, String?)>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          title: Text('Damage to ${target.name}'),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            TextField(
+              controller: ctrl,
+              autofocus: true,
+              keyboardType: TextInputType.number,
+              onSubmitted: (t) => Navigator.pop(ctx, (int.tryParse(t) ?? 0, from)),
+            ),
+            const SizedBox(height: 8),
+            DropdownButton<String?>(
+              value: from,
+              isExpanded: true,
+              hint: const Text('From who? (for the log)'),
+              items: [
+                const DropdownMenuItem<String?>(value: null, child: Text('Not saying / a trap')),
+                for (final c in camp.combatants)
+                  if (c.id != target.id) DropdownMenuItem<String?>(value: c.name, child: Text(c.name)),
+              ],
+              onChanged: (v) => setD(() => from = v),
+            ),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('CANCEL')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, (int.tryParse(ctrl.text) ?? 0, from)), child: const Text('OK')),
+          ],
+        ),
+      ),
+    );
+    ctrl.dispose();
+    return res;
+  }
+
+  Future<void> _addTimer(Combatant c, {String? condition}) async {
+    final label = TextEditingController(text: condition ?? '');
+    int? rounds = condition == null ? 10 : null;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          title: Text(condition == null ? 'TIMED EFFECT ON ${c.name.toUpperCase()}' : '${condition.toUpperCase()}: HOW LONG?'),
+          content: SizedBox(
+            width: 420,
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              if (condition == null)
+                TextField(controller: label, autofocus: true, decoration: const InputDecoration(labelText: 'Effect (Bless, Hold Person...)')),
+              const SizedBox(height: 8),
+              Wrap(spacing: 6, runSpacing: 6, children: [
+                if (condition != null) ChoiceChip(label: const Text('Until removed'), selected: rounds == null, onSelected: (_) => setD(() => rounds = null)),
+                for (final (l, r) in const [('1 round', 1), ('2 rounds', 2), ('1 minute', 10), ('10 minutes', 100)])
+                  ChoiceChip(label: Text(l), selected: rounds == r, onSelected: (_) => setD(() => rounds = r)),
+              ]),
+              const SizedBox(height: 6),
+              const Text('It counts down at the start of the creature's turn.', style: TextStyle(color: RK.grey, fontSize: 12)),
+            ]),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('CANCEL')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('OK')),
+          ],
+        ),
+      ),
+    );
+    final text = label.text.trim();
+    label.dispose();
+    if (ok != true) return;
+    final camp = campaign!;
+    _update(() {
+      if (condition != null) {
+        if (!c.conditions.contains(condition)) c.conditions.add(condition);
+        if (rounds != null) c.timers.add(EffectTimer(condition, rounds!, condition: true));
+        camp.addLog('condition', '${c.name} is ${condition.toLowerCase()}${rounds != null ? ' for ${_roundsText(rounds!)}' : ''}.',
+            target: c.name);
+      } else if (text.isNotEmpty && rounds != null) {
+        c.timers.add(EffectTimer(text, rounds!));
+        camp.addLog('condition', '$text on ${c.name} for ${_roundsText(rounds!)}.', target: c.name);
+      }
+    });
+  }
+
+  String _roundsText(int r) => r >= 10 && r % 10 == 0 ? '${r ~/ 10} minute${r == 10 ? '' : 's'}' : '$r round${r == 1 ? '' : 's'}';
+
+  /// Start of a creature's turn: timers tick, recharge rolls, legendary actions come back.
+  void _startOfTurn(Combatant c) {
+    final camp = campaign!;
+    final notes = <String>[];
+    final ended = c.tickTimers();
+    for (final e in ended) {
+      camp.addLog('condition', '$e on ${c.name} ended.', target: c.name);
+      notes.add('$e ended');
+    }
+    c.legendaryUsed = 0;
+    for (final name in c.used.keys.toList()) {
+      final on = rechargeOn(name);
+      if (on == null) continue;
+      final r = rollDie(6);
+      if (r >= on) {
+        c.used.remove(name);
+        notes.add('${name.replaceAll(RegExp(r'\s*\(.*\)'), '')} recharged (rolled $r)');
+      } else {
+        notes.add('${name.replaceAll(RegExp(r'\s*\(.*\)'), '')} didn\'t recharge (rolled $r)');
+      }
+    }
+    if (c.kind == 'monster') expanded.add(c.id);
+    if (notes.isNotEmpty) _snack('${c.name}: ${notes.join('; ')}.');
+  }
+
   void _rollMonsterInitiative() {
     final camp = campaign!;
     _update(() {
@@ -434,6 +640,7 @@ class _DmScreenState extends State<DmScreen> {
         camp.sortInitiative();
         camp.round = 1;
         camp.turn = 0;
+        camp.addLog('start', 'Combat started: ${camp.combatants.map((c) => c.name).join(', ')}.');
       } else {
         camp.turn++;
         if (camp.turn >= camp.combatants.length) {
@@ -441,6 +648,7 @@ class _DmScreenState extends State<DmScreen> {
           camp.round++;
         }
       }
+      _startOfTurn(camp.combatants[camp.turn]);
     });
     final now = camp.combatants[camp.turn];
     host?.announceTurn(now.name, now.characterId);
@@ -449,20 +657,8 @@ class _DmScreenState extends State<DmScreen> {
   Widget _initiativeTab() {
     final camp = campaign!;
     final monsters = camp.combatants.where((c) => c.kind == 'monster').toList();
-    final xp = monsters.fold<int>(0, (a, c) => a + (content.monsterById(c.monsterId)?.xp ?? 0));
-    final adjusted = (xp * encounterMultiplier(monsters.length)).round();
-    final thresholds = [0, 0, 0, 0];
-    for (final ch in party) {
-      final t = xpThresholds[ch.level] ?? xpThresholds[1]!;
-      for (var i = 0; i < 4; i++) {
-        thresholds[i] += t[i];
-      }
-    }
-    String difficulty = 'Trivial';
-    const names = ['Easy', 'Medium', 'Hard', 'Deadly'];
-    for (var i = 0; i < 4; i++) {
-      if (adjusted >= thresholds[i] && thresholds[i] > 0) difficulty = names[i];
-    }
+    final rating = rateEncounter([for (final ch in party) ch.level],
+        [for (final m in monsters) content.monsterById(m.monsterId)?.xp ?? 0], camp.rules);
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -480,6 +676,8 @@ class _DmScreenState extends State<DmScreen> {
                 icon: Icon(camp.round == 0 ? Icons.play_arrow : Icons.skip_next),
                 label: Text(camp.round == 0 ? 'START COMBAT' : 'NEXT TURN'),
               ),
+              if (camp.round > 0)
+                OutlinedButton.icon(onPressed: _endCombat, icon: const Icon(Icons.flag), label: const Text('END COMBAT')),
               TextButton.icon(
                 onPressed: () => _update(() {
                   camp.combatants.clear();
@@ -491,13 +689,10 @@ class _DmScreenState extends State<DmScreen> {
               ),
             ]),
             const SizedBox(height: 8),
-            if (monsters.isNotEmpty && thresholds[0] == 0)
-              const Text('Tick your party on the Party tab to see how hard this fight is.',
-                  style: TextStyle(color: RK.grey, fontSize: 12)),
-            if (monsters.isNotEmpty && thresholds[0] > 0)
-              Text('Difficulty: $difficulty  ·  Monster XP $xp (adjusted $adjusted)  ·  Party thresholds '
-                  'Easy ${thresholds[0]} / Medium ${thresholds[1]} / Hard ${thresholds[2]} / Deadly ${thresholds[3]} '
-                  '(2014 encounter guide)',
+            if (monsters.isNotEmpty)
+              Text(rating.thresholds.isEmpty
+                  ? 'Tick your party on the Party tab to see how hard this fight is.'
+                  : 'Difficulty: ${rating.summary}',
                   style: const TextStyle(color: RK.grey, fontSize: 12)),
             const Text('Players roll their own initiative and tell you; click a number to type it in.',
                 style: TextStyle(color: RK.grey, fontSize: 12)),
@@ -518,7 +713,8 @@ class _DmScreenState extends State<DmScreen> {
     return GamePanel(
       highlight: current,
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      child: Row(children: [
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+       Row(children: [
         InkWell(
           onTap: () async {
             final v = await _askNumber('Initiative for ${c.name}', initial: '${c.initiative}');
@@ -546,19 +742,41 @@ class _DmScreenState extends State<DmScreen> {
         const SizedBox(width: 8),
         Expanded(
           flex: 3,
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(c.name, style: const TextStyle(fontFamily: titleFont, fontWeight: FontWeight.w700, fontSize: 16)),
-            Text('AC ${c.ac}${m != null ? ' · CR ${m.crLabel}' : ''}${c.conditions.isNotEmpty ? ' · ${c.conditions.join(', ')}' : ''}',
-                style: const TextStyle(color: RK.grey, fontSize: 12)),
-          ]),
+          child: InkWell(
+            onTap: m == null
+                ? null
+                : () => setState(() => expanded.contains(c.id) ? expanded.remove(c.id) : expanded.add(c.id)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                Flexible(child: Text(c.name, style: const TextStyle(fontFamily: titleFont, fontWeight: FontWeight.w700, fontSize: 16))),
+                if (m != null) Icon(expanded.contains(c.id) ? Icons.expand_less : Icons.expand_more, size: 18, color: RK.grey),
+              ]),
+              Text('AC ${c.ac}${m != null ? ' · CR ${m.crLabel}' : ''}${c.conditions.isNotEmpty ? ' · ${c.conditions.join(', ')}' : ''}',
+                  style: const TextStyle(color: RK.grey, fontSize: 12)),
+              if (c.timers.isNotEmpty)
+                Text(c.timers.map((t) => '${t.label} ${_roundsText(t.rounds)}').join(' · '),
+                    style: const TextStyle(color: Color(0xFFFFC107), fontSize: 12)),
+            ]),
+          ),
         ),
         Expanded(flex: 3, child: HealthBar(current: c.hp, max: c.maxHp)),
         IconButton(
           tooltip: 'Damage',
           icon: const Icon(Icons.remove_circle, color: RK.red),
           onPressed: () async {
-            final v = await _askNumber('Damage to ${c.name}');
-            if (v != null && v > 0) _update(() => c.hp = (c.hp - v) < 0 ? 0 : c.hp - v);
+            final res = await _askDamage(c);
+            if (res == null || res.$1 <= 0) return;
+            final (v, from) = res;
+            final wasUp = c.hp > 0;
+            _update(() {
+              c.hp = (c.hp - v) < 0 ? 0 : c.hp - v;
+              camp.addLog('damage', '${from != null ? '$from hit ${c.name}' : '${c.name} took damage'} for $v (${c.hp} HP left).',
+                  amount: v, source: from, target: c.name);
+              if (wasUp && c.hp == 0) {
+                camp.addLog('down', '${c.name} ${c.kind == 'pc' ? 'went down' : 'was defeated'}${from != null ? ' by $from' : ''}.',
+                    source: c.kind, target: c.name);
+              }
+            });
             await _syncPc(c);
           },
         ),
@@ -567,7 +785,12 @@ class _DmScreenState extends State<DmScreen> {
           icon: const Icon(Icons.add_circle_outline),
           onPressed: () async {
             final v = await _askNumber('Heal ${c.name}');
-            if (v != null && v > 0) _update(() => c.hp = (c.hp + v) > c.maxHp ? c.maxHp : c.hp + v);
+            if (v != null && v > 0) {
+              _update(() {
+                c.hp = (c.hp + v) > c.maxHp ? c.maxHp : c.hp + v;
+                camp.addLog('heal', '${c.name} healed $v (${c.hp} HP).', amount: v, target: c.name);
+              });
+            }
             await _syncPc(c);
           },
         ),
@@ -580,25 +803,48 @@ class _DmScreenState extends State<DmScreen> {
               });
             } else if (v == 'view' && m != null) {
               _showMonster(m);
+            } else if (v == 'timer') {
+              _addTimer(c);
             } else if (v.startsWith('cond:')) {
               final name = v.substring(5);
-              _update(() {
-                if (c.conditions.contains(name)) {
+              if (c.conditions.contains(name)) {
+                _update(() {
                   c.conditions.remove(name);
-                } else {
-                  c.conditions.add(name);
-                }
-              });
+                  c.timers.removeWhere((t) => t.condition && t.label == name);
+                  camp.addLog('condition', '${c.name} is no longer ${name.toLowerCase()}.', target: c.name);
+                });
+              } else {
+                _addTimer(c, condition: name);
+              }
             }
           },
           itemBuilder: (_) => [
             if (m != null) const PopupMenuItem(value: 'view', child: Text('Stat block')),
+            const PopupMenuItem(value: 'timer', child: Text('Add a timed effect...')),
             for (final cond in content.conditions)
               CheckedPopupMenuItem(
                   value: 'cond:${cond.name}', checked: c.conditions.contains(cond.name), child: Text(cond.name)),
             const PopupMenuItem(value: 'remove', child: Text('Remove')),
           ],
         ),
+      ]),
+        if (m != null && expanded.contains(c.id))
+          Padding(
+            padding: const EdgeInsets.only(left: 60, top: 6),
+            child: MonsterActions(
+              monster: m,
+              combatant: c,
+              name: c.name,
+              onChanged: () => _update(() {}),
+              onRolled: (label, r) {
+                if (r.natural == 20) {
+                  _update(() => camp.addLog('crit', '${c.name} rolled a critical hit ($label).', source: c.name));
+                } else if (label.endsWith('attack')) {
+                  _update(() => camp.addLog('attack', '${c.name}: $label ${r.total}.', source: c.name));
+                }
+              },
+            ),
+          ),
       ]),
     );
   }

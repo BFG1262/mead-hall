@@ -17,7 +17,10 @@ const _pointBudget = 27;
 /// Step-by-step character builder. Also used to edit and level up.
 class BuilderScreen extends StatefulWidget {
   final Character? existing;
-  const BuilderScreen({super.key, this.existing});
+
+  /// Open on this step ('Class', 'Spells'...) instead of the first.
+  final String? initialStep;
+  const BuilderScreen({super.key, this.existing, this.initialStep});
 
   @override
   State<BuilderScreen> createState() => _BuilderScreenState();
@@ -50,6 +53,10 @@ class _BuilderScreenState extends State<BuilderScreen> {
     c = widget.existing != null ? Character.fromJson(widget.existing!.toJson()) : Character();
     originalLevel = c.level;
     nameCtrl.text = c.name;
+    if (widget.initialStep != null) {
+      final i = steps.indexWhere((x) => x.title == widget.initialStep);
+      if (i >= 0) step = i;
+    }
   }
 
   @override
@@ -1141,7 +1148,28 @@ class _BuilderScreenState extends State<BuilderScreen> {
             title: 'Cantrips: ${c.cantrips.length} of $cantripLimit',
             child: _spellPicker(cantrips, c.cantrips, cantripLimit),
           ),
-        if (spellLimit > 0 && maxLevel > 0)
+        if (s.usesSpellbook && maxLevel > 0) ...[
+          GamePanel(
+            title: 'Spellbook: ${s.spellbookSpells.length} spells',
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              _help('Wizards copy spells into a spellbook: ${s.spellbookFree} free by now (6 at level 1, 2 more each level), '
+                  'plus any you copy from scrolls and other books. Each day you prepare some of them.'),
+              _spellPicker(levelled.where((sp) => sp.classes.contains('wizard')).toList(), c.spellbook, 999),
+            ]),
+          ),
+          GamePanel(
+            title: 'Prepared today: ${c.spells.length} of $spellLimit',
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              _help('Pick from your spellbook (and your other class lists if you multiclass). '
+                  'You can change these after a long rest on the dashboard.'),
+              _spellPicker(
+                  levelled.where((sp) => c.spellbook.contains(sp.id) || !sp.classes.contains('wizard') ||
+                      c.spells.contains(sp.id)).toList(),
+                  c.spells,
+                  spellLimit),
+            ]),
+          ),
+        ] else if (spellLimit > 0 && maxLevel > 0)
           GamePanel(
             title: '${s.spellListLabel}: ${c.spells.length} of $spellLimit',
             child: _spellPicker(levelled, c.spells, spellLimit),

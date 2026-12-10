@@ -35,6 +35,39 @@ class ExtraClass {
       );
 }
 
+/// A familiar, animal companion, mount or other sidekick.
+class Companion {
+  String id;
+  String name;
+  String? monsterId;
+  int hp, maxHp, ac;
+  String notes;
+  Companion({String? id, required this.name, this.monsterId, this.hp = 1, this.maxHp = 1, this.ac = 10, this.notes = ''})
+      : id = id ?? DateTime.now().microsecondsSinceEpoch.toString();
+
+  Map<String, dynamic> toJson() =>
+      {'id': id, 'name': name, 'monsterId': monsterId, 'hp': hp, 'maxHp': maxHp, 'ac': ac, 'notes': notes};
+  factory Companion.fromJson(Map<String, dynamic> j) => Companion(
+        id: j['id'] as String?,
+        name: (j['name'] as String?) ?? 'Companion',
+        monsterId: j['monsterId'] as String?,
+        hp: (j['hp'] as num?)?.toInt() ?? 1,
+        maxHp: (j['maxHp'] as num?)?.toInt() ?? 1,
+        ac: (j['ac'] as num?)?.toInt() ?? 10,
+        notes: (j['notes'] as String?) ?? '',
+      );
+}
+
+/// A timed effect on the hero (Bless, Haste, a potion...), counted in rounds.
+class PlayerEffect {
+  String label;
+  int rounds;
+  PlayerEffect(this.label, this.rounds);
+  Map<String, dynamic> toJson() => {'label': label, 'rounds': rounds};
+  factory PlayerEffect.fromJson(Map<String, dynamic> j) =>
+      PlayerEffect((j['label'] as String?) ?? '?', (j['rounds'] as num?)?.toInt() ?? 1);
+}
+
 /// A saved character: everything the player chose, plus play state.
 /// Calculated values live in rules.dart.
 class Character {
@@ -54,6 +87,25 @@ class Character {
   /// Picks for "choose N" features, keyed "classId:groupId" (option ids, or
   /// the player's own text when the content has no option list).
   Map<String, List<String>> choices;
+
+  /// Experience points, levels the DM has granted but not taken yet, and HP
+  /// gained above (or below) the average from rolling Hit Dice on level up.
+  int xp;
+  int levelsPending;
+  int hpAdjust;
+
+  /// Wizards: every spell copied into the spellbook (prepared ones are in [spells]).
+  List<String> spellbook;
+
+  List<Companion> companions;
+
+  /// Wild Shape: the beast form (monster id) and its hit points.
+  String? wildShapeId;
+  int wildShapeHp;
+
+  /// Rounds left on the spell being concentrated on (null: not counted).
+  int? concentrationRounds;
+  List<PlayerEffect> effects;
   int level;
 
   Map<String, int> baseScores;
@@ -144,6 +196,15 @@ class Character {
     Map<String, String>? details,
     List<ExtraClass>? extraClasses,
     Map<String, List<String>>? choices,
+    this.xp = 0,
+    this.levelsPending = 0,
+    this.hpAdjust = 0,
+    List<String>? spellbook,
+    List<Companion>? companions,
+    this.wildShapeId,
+    this.wildShapeHp = 0,
+    this.concentrationRounds,
+    List<PlayerEffect>? effects,
     this.beginnerMode = true,
     this.diceMode = 'app',
     Map<String, bool>? sharing,
@@ -165,6 +226,9 @@ class Character {
         details = details ?? {},
         extraClasses = extraClasses ?? [],
         choices = choices ?? {},
+        spellbook = spellbook ?? [],
+        companions = companions ?? [],
+        effects = effects ?? [],
         sharing = sharing ?? defaultSharing();
 
   String detail(String key) => details[key] ?? '';
@@ -230,6 +294,15 @@ class Character {
         'details': details,
         'extraClasses': extraClasses.map((e) => e.toJson()).toList(),
         'choices': choices,
+        'xp': xp,
+        'levelsPending': levelsPending,
+        'hpAdjust': hpAdjust,
+        'spellbook': spellbook,
+        'companions': companions.map((e) => e.toJson()).toList(),
+        'wildShapeId': wildShapeId,
+        'wildShapeHp': wildShapeHp,
+        'concentrationRounds': concentrationRounds,
+        'effects': effects.map((e) => e.toJson()).toList(),
         'beginnerMode': beginnerMode,
         'diceMode': diceMode,
         'sharing': sharing,
@@ -294,6 +367,15 @@ class Character {
           .toList(),
       choices: (j['choices'] as Map<String, dynamic>? ?? {})
           .map((k, v) => MapEntry(k, (v as List).map((e) => e.toString()).toList())),
+      xp: (j['xp'] as num?)?.toInt() ?? 0,
+      levelsPending: (j['levelsPending'] as num?)?.toInt() ?? 0,
+      hpAdjust: (j['hpAdjust'] as num?)?.toInt() ?? 0,
+      spellbook: (j['spellbook'] as List?)?.map((e) => e.toString()).toList(),
+      companions: (j['companions'] as List?)?.map((e) => Companion.fromJson(e as Map<String, dynamic>)).toList(),
+      wildShapeId: j['wildShapeId'] as String?,
+      wildShapeHp: (j['wildShapeHp'] as num?)?.toInt() ?? 0,
+      concentrationRounds: (j['concentrationRounds'] as num?)?.toInt(),
+      effects: (j['effects'] as List?)?.map((e) => PlayerEffect.fromJson(e as Map<String, dynamic>)).toList(),
       beginnerMode: (j['beginnerMode'] as bool?) ?? true,
       diceMode: (j['diceMode'] as String?) ?? 'app',
       sharing: j['sharing'] == null

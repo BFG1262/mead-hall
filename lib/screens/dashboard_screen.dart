@@ -15,6 +15,11 @@ import '../widgets/join_dialog.dart';
 import '../widgets/roll_dialog.dart';
 import '../widgets/roll_log.dart';
 import '../widgets/spell_card.dart';
+import 'dm/campaign.dart' show durationRounds, levelXp;
+import 'dm/loot_panel.dart' show applyLoot;
+import 'level_up_screen.dart';
+import 'map_view.dart';
+import 'play_extras.dart';
 import 'sheet_screen.dart';
 
 /// The live sheet while playing: guided actions, spells, resources, HP and rolls.
@@ -34,6 +39,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
   bool bonusUsed = false;
   bool reactionUsed = false;
   bool moved = false;
+  final sharedMap = ValueNotifier<Map<String, dynamic>?>(null);
+  bool mapOpen = false;
   int _invVersion = 0;
 
   bool get beginner => c.beginnerMode;
@@ -90,6 +97,34 @@ class _DashboardScreenState extends State<DashboardScreen> {
           setState(() => c.hpCurrent = hp);
           Storage.save(c);
         }
+      case 'loot':
+        final gold = (msg['gold'] as num?)?.toInt() ?? 0;
+        final items = ((msg['items'] as List?) ?? []).map((e) => e.toString()).toList();
+        final xp = (msg['xp'] as num?)?.toInt() ?? 0;
+        final levels = (msg['levels'] as num?)?.toInt() ?? 0;
+        _update(() => applyLoot(c, gold: gold, items: items, xp: xp, levels: levels));
+        _invVersion++;
+        final parts = [
+          if (gold > 0) '$gold gp',
+          ...items,
+          if (xp > 0) '$xp XP',
+          if (levels > 0) 'a new level',
+        ];
+        if (parts.isNotEmpty) _snack('The DM gave you ${parts.join(', ')}.');
+      case 'map':
+        sharedMap.value = decodeSharedMap(msg);
+        if (!mapOpen) {
+          mapOpen = true;
+          await Navigator.push(context, MaterialPageRoute(builder: (_) => SharedMapScreen(map: sharedMap)));
+          mapOpen = false;
+        }
+      case 'mapReveal':
+        final m = sharedMap.value;
+        if (m != null && m['id'] == msg['id']) {
+          sharedMap.value = {...m, 'fog': msg['fog'], 'reveals': msg['reveals']};
+        }
+      case 'mapHide':
+        sharedMap.value = null;
       case 'yourTurn':
         _newTurn();
         _snack('It\'s your turn, ${c.name}!');
@@ -179,6 +214,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final before = s.hpCurrent;
     final maxHp = s.maxHp;
     var overflow = 0;
+    var shapeEnded = false;
     _update(() {
       if (damage) {
         var left = amount;
@@ -186,6 +222,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
           final used = left < c.hpTemp ? left : c.hpTemp;
           c.hpTemp -= used;
           left -= used;
+        }
+        if (c.wildShapeId != null && !s.is2024 && left > 0) {
+          final used = left < c.wildShapeHp ? left : c.wildShapeHp;
+          c.wildShapeHp -= used;
+          left -= used;
+          if (c.wildShapeHp <= 0) {
+            c.wildShapeId = null;
+            c.wildShapeHp = 0;
+            shapeEnded = true;
+          }
         }
         if (before == 0 && left > 0) {
           c.deathFailures += 1;
@@ -203,6 +249,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       }
     });
     if (!damage || !mounted) return;
+    if (shapeEnded) _snack('Your beast form drops to 0 HP and you change back.');
     if (before == 0 && c.hpTemp == 0) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text('Damage while you\'re down counts as a failed death save (${c.deathFailures} of 3).'),
@@ -260,11 +307,23 @@ class _DashboardScreenState extends State<DashboardScreen> {
     });
     if (sp.concentration) {
       final old = c.concentration;
-      _update(() => c.concentration = sp.id);
+      _update(() {
+        c.concentration = sp.id;
+        c.concentrationRounds = durationRounds(sp.duration);
+      });
       if (old != null && old != sp.id) {
         _snack('You stop concentrating on ${_spellName(old)} and now concentrate on ${sp.name}.');
       }
     }
+  }
+
+  Future<void> _levelUp() async {
+    final saved = await Navigator.push<Character>(
+        context, MaterialPageRoute(builder: (_) => LevelUpScreen(character: c)));
+    if (saved == null || !mounted) return;
+    setState(() => c = saved);
+    PartyClient.current.value?.sendUpdate(c);
+    _snack('${c.name} is now level ${c.level}!');
   }
 
   // ---------- Hit dice ----------
@@ -385,16 +444,47 @@ class _DashboardScreenState extends State<DashboardScreen> {
       }
       if (s.hasTrait('Resourceful')) c.heroicInspiration = true;
     });
+    if (s.preparesDaily && s.spellsAllowed > 0) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: const Text('Long rest done: HP, slots and abilities are back. You can change your prepared spells now.'),
+        action: SnackBarAction(
+          label: 'PREPARE',
+          onPressed: () async {
+            if (await showPrepareSpells(context, c)) _update(() {});
+          },
+        ),
+      ));
+      return;
+    }
     _snack('Long rest done. HP, spell slots and abilities are back to full'
         '${s.is2024 ? ', and all Hit Dice.' : '. You get back half your Hit Dice.'}');
   }
 
-  void _newTurn() => setState(() {
-        actionUsed = false;
-        bonusUsed = false;
-        reactionUsed = false;
-        moved = false;
-      });
+  void _newTurn() {
+    final ended = <String>[];
+    _update(() {
+      actionUsed = false;
+      bonusUsed = false;
+      reactionUsed = false;
+      moved = false;
+      for (final e in List.of(c.effects)) {
+        e.rounds--;
+        if (e.rounds <= 0) {
+          c.effects.remove(e);
+          ended.add(e.label);
+        }
+      }
+      if (c.concentration != null && c.concentrationRounds != null) {
+        c.concentrationRounds = c.concentrationRounds! - 1;
+        if (c.concentrationRounds! <= 0) {
+          ended.add(_spellName(c.concentration!));
+          c.concentration = null;
+          c.concentrationRounds = null;
+        }
+      }
+    });
+    if (ended.isNotEmpty) _snack('Ended: ${ended.join(', ')}.');
+  }
 
   bool _spendSlot(int level) {
     if (s.slotsLeft(level) <= 0) return false;
@@ -516,6 +606,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
               style: theme.textTheme.titleMedium),
           if (sh.subclassLabel.isNotEmpty) Text(sh.subclassLabel, style: const TextStyle(color: RK.grey)),
           const SizedBox(height: 10),
+          if (c.xp > 0 || c.level < 20)
+            Text(c.level >= 20 ? '${c.xp} XP' : '${c.xp} / ${levelXp[c.level]} XP',
+                style: const TextStyle(color: RK.grey, fontSize: 12)),
+          if (canLevelUp(c))
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: FilledButton.icon(
+                onPressed: _levelUp,
+                icon: const Icon(Icons.trending_up),
+                label: Text('LEVEL UP TO ${c.level + 1}'),
+              ),
+            ),
           HealthBar(current: hp, max: sh.maxHp, temp: c.hpTemp),
           const SizedBox(height: 8),
           Wrap(spacing: 6, runSpacing: 6, children: [
@@ -701,9 +803,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
       if (c.concentration != null)
         GamePanel(
           highlight: true,
-          title: 'Concentrating',
+          title: c.concentrationRounds == null
+              ? 'Concentrating'
+              : 'Concentrating · ${c.concentrationRounds! >= 10 && c.concentrationRounds! % 10 == 0 ? '${c.concentrationRounds! ~/ 10} min' : '${c.concentrationRounds} rounds'} left',
           trailing: TextButton(
-            onPressed: () => _update(() => c.concentration = null),
+            onPressed: () => _update(() {
+              c.concentration = null;
+              c.concentrationRounds = null;
+            }),
             child: const Text('END IT'),
           ),
           child: Text(beginner
@@ -759,6 +866,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ],
           ]),
         ),
+      if (sh.wildShapeLimits != null) WildShapePanel(c: c, sheet: sh, beginner: beginner, update: _update),
+      EffectsPanel(c: c, update: _update),
       GamePanel(
         title: 'Attacks',
         trailing: Text(sh.attacksPerAction > 1 ? '${sh.attacksPerAction} attacks per Action' : '',
@@ -813,6 +922,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
           ]),
         ),
+      CompanionsPanel(c: c, sheet: sh, update: _update),
       GamePanel(
         title: 'What can I do on my turn?',
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -927,6 +1037,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return [
       GamePanel(
         title: 'Spellcasting',
+        trailing: sh.preparesDaily && sh.spellsAllowed > 0
+            ? TextButton.icon(
+                onPressed: () async {
+                  if (await showPrepareSpells(context, c)) _update(() {});
+                },
+                icon: const Icon(Icons.edit_note),
+                label: const Text('CHANGE PREPARED'),
+              )
+            : null,
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Wrap(spacing: 8, runSpacing: 8, children: [
             for (final p in sh.casterParts) ...[
