@@ -193,6 +193,7 @@ pw.Widget _leftSection(Sheet s, _Fonts f) {
         child: pw.Column(children: [
           for (final a in abilityKeys)
             pw.Container(
+              width: 66,
               height: 64,
               margin: const pw.EdgeInsets.only(bottom: 5),
               decoration: pw.BoxDecoration(border: pw.Border.all(color: _line, width: 0.8), borderRadius: pw.BorderRadius.circular(6)),
@@ -201,11 +202,13 @@ pw.Widget _leftSection(Sheet s, _Fonts f) {
                   padding: const pw.EdgeInsets.symmetric(horizontal: 3),
                   child: pw.FittedBox(fit: pw.BoxFit.scaleDown, child: _label(f, abilityNames[a]!, size: 5.5, color: _ink)),
                 ),
-                pw.Text(signed(s.mod(a)), style: pw.TextStyle(font: f.bold, fontSize: 18)),
+                pw.Text('${s.score(a)}', style: pw.TextStyle(font: f.bold, fontSize: 18)),
                 pw.Container(
-                  padding: const pw.EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+                  width: 30,
+                  alignment: pw.Alignment.center,
+                  padding: const pw.EdgeInsets.symmetric(vertical: 1),
                   decoration: pw.BoxDecoration(border: pw.Border.all(color: _line, width: 0.8), borderRadius: pw.BorderRadius.circular(6)),
-                  child: pw.Text('${s.score(a)}', style: const pw.TextStyle(fontSize: 8.5)),
+                  child: pw.Text(signed(s.mod(a)), style: const pw.TextStyle(fontSize: 8.5)),
                 ),
               ]),
             ),
