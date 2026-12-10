@@ -16,6 +16,25 @@ class AsiChoice {
       );
 }
 
+/// A second (third...) class when multiclassing.
+class ExtraClass {
+  String classId;
+  String? subclassId;
+  int level;
+
+  /// Skills some classes give when you multiclass into them (Bard, Ranger, Rogue).
+  List<String> skills;
+  ExtraClass({required this.classId, this.subclassId, this.level = 1, List<String>? skills}) : skills = skills ?? [];
+
+  Map<String, dynamic> toJson() => {'classId': classId, 'subclassId': subclassId, 'level': level, 'skills': skills};
+  factory ExtraClass.fromJson(Map<String, dynamic> j) => ExtraClass(
+        classId: j['classId'] as String,
+        subclassId: j['subclassId'] as String?,
+        level: (j['level'] as num?)?.toInt() ?? 1,
+        skills: (j['skills'] as List? ?? []).map((e) => e.toString()).toList(),
+      );
+}
+
 /// A saved character: everything the player chose, plus play state.
 /// Calculated values live in rules.dart.
 class Character {
@@ -27,6 +46,14 @@ class Character {
   String? classId;
   String? subclassId;
   String? backgroundId;
+
+  /// Other classes when multiclassing. [level] is the total character level;
+  /// the first class has whatever is left after these.
+  List<ExtraClass> extraClasses;
+
+  /// Picks for "choose N" features, keyed "classId:groupId" (option ids, or
+  /// the player's own text when the content has no option list).
+  Map<String, List<String>> choices;
   int level;
 
   Map<String, int> baseScores;
@@ -115,6 +142,8 @@ class Character {
     this.concentration,
     this.notes = '',
     Map<String, String>? details,
+    List<ExtraClass>? extraClasses,
+    Map<String, List<String>>? choices,
     this.beginnerMode = true,
     this.diceMode = 'app',
     Map<String, bool>? sharing,
@@ -134,6 +163,8 @@ class Character {
         slotsUsed = slotsUsed ?? List.filled(9, 0),
         conditions = conditions ?? [],
         details = details ?? {},
+        extraClasses = extraClasses ?? [],
+        choices = choices ?? {},
         sharing = sharing ?? defaultSharing();
 
   String detail(String key) => details[key] ?? '';
@@ -197,6 +228,8 @@ class Character {
         'concentration': concentration,
         'notes': notes,
         'details': details,
+        'extraClasses': extraClasses.map((e) => e.toJson()).toList(),
+        'choices': choices,
         'beginnerMode': beginnerMode,
         'diceMode': diceMode,
         'sharing': sharing,
@@ -256,6 +289,11 @@ class Character {
       concentration: j['concentration'] as String?,
       notes: (j['notes'] as String?) ?? '',
       details: (j['details'] as Map<String, dynamic>? ?? {}).map((k, v) => MapEntry(k, v.toString())),
+      extraClasses: (j['extraClasses'] as List? ?? [])
+          .map((e) => ExtraClass.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      choices: (j['choices'] as Map<String, dynamic>? ?? {})
+          .map((k, v) => MapEntry(k, (v as List).map((e) => e.toString()).toList())),
       beginnerMode: (j['beginnerMode'] as bool?) ?? true,
       diceMode: (j['diceMode'] as String?) ?? 'app',
       sharing: j['sharing'] == null

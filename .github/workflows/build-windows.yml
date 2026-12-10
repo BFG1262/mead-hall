@@ -20,8 +20,8 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
-      - name: Content pack tests
-        run: flutter test test/aurora_test.dart
+      - name: Content pack and multiclass tests
+        run: flutter test test/aurora_test.dart test/multiclass_test.dart
         continue-on-error: true
       - name: Import a real Aurora index (check only, nothing is kept)
         run: flutter test --reporter expanded test/aurora_live_test.dart
@@ -78,7 +78,7 @@ jobs:
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
 
       - name: Run tests
-        run: flutter test test/rules_test.dart test/net_test.dart test/aurora_test.dart
+        run: flutter test test/rules_test.dart test/net_test.dart test/aurora_test.dart test/multiclass_test.dart
 
       - name: Build
         run: flutter build windows --release --build-name ${{ env.VERSION }} --build-number ${{ github.run_number }} --dart-define=APP_VERSION=${{ env.VERSION }}

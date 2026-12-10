@@ -169,7 +169,7 @@ pw.Widget _mainPage(Sheet s, _Fonts f) {
             pw.Row(children: [
               pw.Expanded(
                   child: _field(f, 'Class & level',
-                      '${s.charClass?.name ?? ''} ${c.level}${s.subclass != null ? ' (${s.subclass!.name})' : ''}')),
+                      s.multiclassed ? '${s.classLabel}${s.subclassLabel.isNotEmpty ? ' (${s.subclassLabel})' : ''}' : '${s.charClass?.name ?? ''} ${c.level}${s.subclass != null ? ' (${s.subclass!.name})' : ''}')),
               pw.SizedBox(width: 8),
               pw.Expanded(child: _field(f, 'Background', s.background?.name ?? '')),
               pw.SizedBox(width: 8),
@@ -243,6 +243,8 @@ pw.Widget _leftSection(Sheet s, _Fonts f) {
         pw.Text(
           _t(_cut([
             ...?s.charClass?.proficiencies,
+            for (final p in s.parts)
+              if (!p.primary) ...p.cls.multiclassProficiencies,
             ...?s.background?.tools,
             if ((s.species?.languages ?? '').isNotEmpty)
               'Languages: ${_cut(s.species!.languages.split('. ').first.replaceAll(RegExp(r'^You can speak, read, and write '), ''), 90)}',
@@ -371,7 +373,7 @@ pw.Widget _combatColumn(Sheet s, _Fonts f) {
               pw.Expanded(
                 child: pw.Container(
                   decoration: const pw.BoxDecoration(border: pw.Border(bottom: pw.BorderSide(color: _line, width: 0.5))),
-                  child: pw.Text('${c.level}d${s.hitDie}', style: const pw.TextStyle(fontSize: 7.5)),
+                  child: pw.Text(s.hitDiceLabel, style: const pw.TextStyle(fontSize: 7.5)),
                 ),
               ),
             ]),
@@ -704,7 +706,7 @@ pw.Widget _spellPage(Sheet s, _Fonts f) {
       );
   return pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
     pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.end, children: [
-      pw.Expanded(flex: 4, child: _scrollTitle(f, s.charClass?.name ?? '', 'Spellcasting class')),
+      pw.Expanded(flex: 4, child: _scrollTitle(f, s.casterParts.length > 1 ? s.casterParts.map((p) => p.cls.name).join(' / ') : (s.mainCaster?.cls.name ?? ''), 'Spellcasting class')),
       pw.SizedBox(width: 8),
       pw.Expanded(
         flex: 7,
@@ -834,7 +836,7 @@ List<pw.Widget> _detailPages(Sheet s, _Fonts f) {
       ];
   return [
     pw.Text(_t('${c.name} - rules reference'), style: pw.TextStyle(font: f.bold, fontSize: 16, fontWeight: pw.FontWeight.bold)),
-    h('${s.charClass?.name ?? 'Class'} features'),
+    h(s.multiclassed ? 'Class features' : '${s.charClass?.name ?? 'Class'} features'),
     ...entries(s.classFeatures.where((t) => !t.name.startsWith('Ability Score Improvement')).toList(), level: true),
     h('${s.species?.name ?? 'Species'} traits'),
     ...entries(s.allSpeciesTraits),

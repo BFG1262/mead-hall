@@ -510,7 +510,8 @@ class _BuilderScreenState extends State<BuilderScreen> {
     final cls = sheet.charClass;
     final s = sheet;
     final bgSkills = s.background?.skills.toSet() ?? <String>{};
-    final expertiseNeeded = cls == null ? 0 : cls.expertiseLevels.where((l) => l <= c.level).length * 2;
+    final expertiseNeeded =
+        s.parts.fold<int>(0, (a, x) => a + x.cls.expertiseLevels.where((l) => l <= x.level).length * 2);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -534,6 +535,8 @@ class _BuilderScreenState extends State<BuilderScreen> {
               c.cantrips = [];
               c.spells = [];
               c.masteries = [];
+              c.choices.removeWhere((k, _) => !c.extraClasses.any((e) => k.startsWith('${e.classId}:')));
+              c.extraClasses.removeWhere((e) => e.classId == k.id);
             },
           ),
         ),
@@ -563,11 +566,12 @@ class _BuilderScreenState extends State<BuilderScreen> {
               lockedNote: '(background)',
             ),
           ),
-          if (cls.fightingStyleLevel != null && c.level >= cls.fightingStyleLevel!)
+          _multiclassPanel(),
+          if (s.fightingStyleOptions.isNotEmpty)
             GamePanel(
               title: 'Fighting style',
               child: _tiles<StyleOption>(
-                items: cls.fightingStyles,
+                items: s.fightingStyleOptions,
                 selectedId: c.fightingStyleId,
                 id: (f) => f.id,
                 title: (f) => f.name,
@@ -604,12 +608,187 @@ class _BuilderScreenState extends State<BuilderScreen> {
                 ),
               ]),
             ),
+          for (final slot in s.choiceSlots) _choicePanel(slot),
           GamePanel(
-            title: '${cls.name} features to level ${c.level}',
+            title: s.multiclassed ? 'Class features (${s.classLabel})' : '${cls.name} features to level ${c.level}',
             child: _traitList(s.classFeatures, showLevel: true),
           ),
         ],
       ],
+    );
+  }
+
+  // ---------- Multiclassing ----------
+
+  Widget _multiclassPanel() {
+    final s = sheet;
+    final cls = s.charClass!;
+    final others = content.classes.where((k) => k.id != cls.id && !c.extraClasses.any((e) => e.classId == k.id)).toList();
+    final free = c.level - 1 - s.extraLevels;
+    return GamePanel(
+      title: 'Multiclassing',
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        _help(c.extraClasses.isEmpty
+            ? 'Optional. Put some of your ${c.level} levels into another class. '
+                'Most heroes stay in one class, so skip this if you\'re not sure.'
+            : '${cls.name} ${s.primaryLevel}, plus the classes below. Your total level is ${c.level} (set it on Basics).'),
+        for (final e in c.extraClasses) _extraClassRow(e),
+        const SizedBox(height: 8),
+        if (others.isNotEmpty)
+          OutlinedButton.icon(
+            onPressed: free < 1
+                ? null
+                : () async {
+                    final pick = await showDialog<CharClass>(
+                      context: context,
+                      builder: (ctx) => SimpleDialog(
+                        title: const Text('ADD A CLASS'),
+                        children: [
+                          for (final k in others)
+                            SimpleDialogOption(
+                              onPressed: () => Navigator.pop(ctx, k),
+                              child: Text('${k.name}  ·  needs ${s.multiclassNeedsText(k)}'
+                                  '${s.meetsMulticlass(k) ? '' : '  (your scores are too low)'}'),
+                            ),
+                        ],
+                      ),
+                    );
+                    if (pick == null) return;
+                    setState(() => c.extraClasses.add(ExtraClass(
+                          classId: pick.id,
+                          subclassId: pick.subclasses.isEmpty ? null : pick.subclasses.first.id,
+                        )));
+                  },
+            icon: const Icon(Icons.add),
+            label: Text(free < 1 ? 'RAISE YOUR LEVEL TO ADD A CLASS' : 'ADD ANOTHER CLASS'),
+          ),
+        for (final w in s.warnings)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(w, style: const TextStyle(color: RK.red)),
+          ),
+      ]),
+    );
+  }
+
+  Widget _extraClassRow(ExtraClass e) {
+    final s = sheet;
+    final k = content.classById(e.classId);
+    if (k == null) return const SizedBox();
+    final part = s.parts.where((p) => p.extra == e).firstOrNull;
+    final canRaise = s.primaryLevel > 1;
+    return Container(
+      margin: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(border: Border.all(color: RK.grey.withValues(alpha: 0.4))),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Expanded(child: Text(k.name, style: Theme.of(context).textTheme.titleMedium)),
+          IconButton(
+            onPressed: e.level > 1 ? () => setState(() => e.level--) : null,
+            icon: const Icon(Icons.remove),
+          ),
+          Text('Level ${e.level}'),
+          IconButton(
+            onPressed: canRaise ? () => setState(() => e.level++) : null,
+            icon: const Icon(Icons.add),
+          ),
+          TextButton(
+            onPressed: () => setState(() {
+              c.extraClasses.remove(e);
+              c.choices.removeWhere((key, _) => key.startsWith('${k.id}:'));
+              c.asi.removeWhere((key, _) => key.startsWith('${k.id}:'));
+            }),
+            child: const Text('REMOVE'),
+          ),
+        ]),
+        Text('You get: ${k.multiclassProficiencies.isEmpty ? 'no extra proficiencies' : k.multiclassProficiencies.join(', ')}'
+            '${k.multiclassSkills > 0 ? ', ${k.multiclassSkills} skill' : ''}. Hit die d${k.hitDie}.',
+            style: const TextStyle(color: RK.grey, fontSize: 12)),
+        if (k.multiclassSkills > 0) ...[
+          const SizedBox(height: 6),
+          _multiPick(
+            options: k.skillOptions.isEmpty ? skills.keys.toList() : k.skillOptions,
+            picked: e.skills,
+            limit: k.multiclassSkills,
+            label: skillName,
+            locked: s.skillProfs.difference(e.skills.toSet()),
+            lockedNote: '(have it)',
+          ),
+        ],
+        if (part != null && part.hasSubclass && k.subclasses.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          DropdownButton<String>(
+            value: part.subclass?.id,
+            items: [for (final x in k.subclasses) DropdownMenuItem(value: x.id, child: Text(x.name))],
+            onChanged: (v) => setState(() => e.subclassId = v),
+          ),
+        ],
+      ]),
+    );
+  }
+
+  // ---------- Feature picks (invocations, metamagic...) ----------
+
+  Widget _choicePanel(ChoiceSlot slot) {
+    final picks = c.choices.putIfAbsent(slot.key, () => []);
+    if (slot.group.freeText) {
+      return GamePanel(
+        title: '${slot.label}: ${slot.allowed}',
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          _help('Pick ${slot.allowed} from the ${slot.part.cls.name} section of the rules and write them here, one per line. '
+              'Imported content packs can give you a list to pick from.'),
+          TextFormField(
+            initialValue: picks.join('\n'),
+            maxLines: 4,
+            minLines: 2,
+            onChanged: (v) {
+              picks
+                ..clear()
+                ..addAll(v.split('\n').map((l) => l.trim()).where((l) => l.isNotEmpty));
+            },
+          ),
+        ]),
+      );
+    }
+    final opts = slot.available;
+    // Drop picks that are no longer allowed (e.g. after lowering the level).
+    picks.removeWhere((id) => !opts.any((o) => o.id == id));
+    return GamePanel(
+      title: '${slot.label}: pick ${slot.allowed}',
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('${picks.length} of ${slot.allowed} picked',
+            style: TextStyle(color: picks.length == slot.allowed ? RK.white : RK.red)),
+        const SizedBox(height: 8),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          for (final o in opts)
+            Tooltip(
+              message: _short(o.text, 400),
+              waitDuration: const Duration(milliseconds: 300),
+              child: FilterChip(
+                label: Text(o.name),
+                selected: picks.contains(o.id),
+                onSelected: (on) => setState(() {
+                  if (on && slot.allowed == 1) {
+                    picks
+                      ..clear()
+                      ..add(o.id);
+                  } else if (on && picks.length < slot.allowed) {
+                    picks.add(o.id);
+                  } else if (!on) {
+                    picks.remove(o.id);
+                  }
+                }),
+              ),
+            ),
+        ]),
+        if (slot.group.options.length > opts.length)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text('${slot.group.options.length - opts.length} more open up at higher ${slot.part.cls.name} levels.',
+                style: const TextStyle(color: RK.grey, fontSize: 12)),
+          ),
+      ]),
     );
   }
 
@@ -786,7 +965,7 @@ class _BuilderScreenState extends State<BuilderScreen> {
             ),
           ]),
         ),
-        for (final l in s.asiLevelsReached) _asiPanel(l),
+        for (final (k, label) in s.asiKeys) _asiPanel(k, label),
       ],
     );
   }
@@ -855,8 +1034,8 @@ class _BuilderScreenState extends State<BuilderScreen> {
     }
   }
 
-  Widget _asiPanel(int level) {
-    final choice = c.asi.putIfAbsent('$level', () => AsiChoice());
+  Widget _asiPanel(String key, String label) {
+    final choice = c.asi.putIfAbsent(key, () => AsiChoice());
     final keys = choice.bonus.entries.expand((e) => List.filled(e.value, e.key)).toList();
     final first = keys.isNotEmpty ? keys[0] : null;
     final second = keys.length > 1 ? keys[1] : null;
@@ -869,7 +1048,7 @@ class _BuilderScreenState extends State<BuilderScreen> {
     }
 
     return GamePanel(
-      title: 'Level $level: Ability Score Improvement',
+      title: '$label: Ability Score Improvement',
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         _help('Raise one ability by 2, or two abilities by 1 each (max 20). Or take a feat instead.'),
         SegmentedButton<String>(
@@ -937,8 +1116,18 @@ class _BuilderScreenState extends State<BuilderScreen> {
         GamePanel(
           title: 'Spellcasting',
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('Spellcasting ability: ${abilityNames[s.spellAbility]} · '
-                'Save DC ${s.spellSaveDc} · Spell attack ${signed(s.spellAttack)}'),
+            for (final p in s.casterParts)
+              Text('${s.casterParts.length > 1 ? '${p.cls.name}: ' : ''}Spellcasting ability: ${abilityNames[p.spellAbility]} · '
+                  'Save DC ${8 + s.profBonus + s.mod(p.spellAbility!)} · Spell attack ${signed(s.profBonus + s.mod(p.spellAbility!))}'),
+            if (s.casterParts.any((p) => p.castingSubclass?.castingSchools.isNotEmpty ?? false))
+              _help(s.casterParts
+                  .where((p) => p.castingSubclass?.castingSchools.isNotEmpty ?? false)
+                  .map((p) => '${p.castingSubclass!.name} spells must be ${p.castingSubclass!.castingSchools.join(' or ')}, '
+                      'except ${p.castingSubclass!.anySchoolByLevel[p.level] ?? 0} from any school.')
+                  .join(' ')),
+            if (s.grantedSpells.isNotEmpty)
+              _help('Always prepared (free): ${s.grantedSpells.where((g) => g.prepared).map((g) => g.spell.name).join(', ')}'
+                  '${s.grantedSpells.any((g) => !g.prepared) ? '. Added to your list: ${s.grantedSpells.where((g) => !g.prepared).map((g) => g.spell.name).join(', ')}' : ''}.'),
             Text('Spell slots: ${[for (var i = 0; i < s.spellSlots.length; i++) if (s.spellSlots[i] > 0) 'L${i + 1}×${s.spellSlots[i]}'].join('  ')}'),
             const SizedBox(height: 8),
             TextField(
@@ -1013,7 +1202,7 @@ class _BuilderScreenState extends State<BuilderScreen> {
         GamePanel(
           title: 'Armor (AC ${s.armorClass})',
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            _help('Your class can wear: ${s.charClass?.armor.map((a) => a.replaceAll('-', ' ')).join(', ') ?? '?'}. '
+            _help('Your class can wear: ${s.armorProficiencies.isEmpty ? 'no armor' : s.armorProficiencies.map((a) => a.replaceAll('-', ' ')).join(', ')}. '
                 'Heavier armor gives better AC but ignores some or all of your Dexterity.'),
             _tiles<Armor>(
               items: [noArmor, ...content.bodyArmor],
@@ -1237,8 +1426,8 @@ class _BuilderScreenState extends State<BuilderScreen> {
           highlight: problems.isEmpty,
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(c.name.isEmpty ? '(no name)' : c.name, style: theme.textTheme.headlineMedium),
-            Text('Level ${c.level} ${s.speciesName} ${s.charClass?.name ?? '?'}'
-                '${s.subclass != null ? ' (${s.subclass!.name})' : ''} · ${s.background?.name ?? '?'} · ${c.rules} rules',
+            Text('Level ${c.level} ${s.speciesName} ${s.classLabel.isEmpty ? '?' : s.classLabel}'
+                '${s.subclassLabel.isNotEmpty ? ' (${s.subclassLabel})' : ''} · ${s.background?.name ?? '?'} · ${c.rules} rules',
                 style: const TextStyle(color: RK.grey)),
             const SizedBox(height: 16),
             Wrap(spacing: 10, runSpacing: 10, children: [

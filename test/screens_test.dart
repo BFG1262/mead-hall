@@ -157,6 +157,23 @@ void main() {
   testWidgets('dm-initiative', (t) => shot(t, const DmScreen(), 'dm-initiative', tap: 'INITIATIVE'));
   testWidgets('dm-monsters', (t) => shot(t, const DmScreen(), 'dm-monsters', tap: 'MONSTERS'));
   testWidgets('content', (t) => shot(t, const ContentScreen(), 'content'));
+  testWidgets('builder-multiclass', (t) {
+    final c = Character(
+      name: 'Sigrun',
+      rules: '2014',
+      speciesId: 'human',
+      classId: 'fighter',
+      subclassId: 'champion',
+      backgroundId: 'acolyte',
+      level: 7,
+      baseScores: {'str': 15, 'dex': 13, 'con': 14, 'int': 12, 'wis': 13, 'cha': 13},
+      classSkills: ['athletics', 'perception'],
+      fightingStyleId: 'fighter-fighting-style-defense',
+      extraClasses: [ExtraClass(classId: 'warlock', subclassId: 'fiend', level: 2)],
+      choices: {'warlock:eldritch-invocations': ['eldritch-invocation-agonizing-blast']},
+    );
+    return shot(t, BuilderScreen(existing: c), 'builder-multiclass', tap: 'CLASS');
+  });
   testWidgets('builder-details', (t) => shot(t, BuilderScreen(existing: _wizard()), 'builder-details', tap: 'DETAILS'));
   testWidgets('dashboard-gear', (t) => shot(t, DashboardScreen(character: _wizard()), 'dashboard-gear', tap: 'GEAR'));
   testWidgets('builder-species-2014-pack', (t) {

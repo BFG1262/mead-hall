@@ -30,6 +30,16 @@ class AuroraElement {
   final String? usage;
   final Map<String, List<String>> lists;
 
+  /// Spells a <spellcasting extend="true"> adds to a list (Warlock patrons).
+  final List<String> spellExtend;
+
+  /// <requirements> and <prerequisite> text on the element.
+  final String requirements, prerequisite;
+
+  /// The <multiclass> block on a class.
+  final List<AuroraRule> multiclassRules;
+  final String multiclassRequirements;
+
   AuroraElement({
     required this.id,
     required this.name,
@@ -44,7 +54,15 @@ class AuroraElement {
     this.spellList,
     this.usage,
     required this.lists,
+    this.spellExtend = const [],
+    this.requirements = '',
+    this.prerequisite = '',
+    this.multiclassRules = const [],
+    this.multiclassRequirements = '',
   });
+
+  /// Class level needed, from "[level:9]".
+  int get minLevel => int.tryParse(RegExp(r'\[level:(\d+)\]').firstMatch(requirements)?.group(1) ?? '') ?? 1;
 
   Iterable<AuroraRule> grants(String type) =>
       rules.where((r) => r.kind == 'grant' && r['type'] == type && defaultRequirement(r['requirements']));
@@ -141,6 +159,7 @@ List<AuroraElement> parseAuroraFile(String xmlText) {
       }
     }
     final sc = e.getElement('spellcasting');
+    final mc = e.getElement('multiclass');
     out.add(AuroraElement(
       id: id,
       name: name.trim(),
@@ -155,6 +174,14 @@ List<AuroraElement> parseAuroraFile(String xmlText) {
       spellList: sc?.getElement('list')?.innerText.trim(),
       usage: e.getElement('sheet')?.getAttribute('usage'),
       lists: lists,
+      spellExtend: [for (final x in sc?.findElements('extend') ?? const <XmlElement>[]) x.innerText.trim()],
+      requirements: e.getElement('requirements')?.innerText.trim() ?? '',
+      prerequisite: e.getElement('prerequisite')?.innerText.trim() ?? '',
+      multiclassRules: [
+        for (final r in mc?.getElement('rules')?.childElements ?? const <XmlElement>[])
+          AuroraRule(r.name.local, {for (final a in r.attributes) a.name.local: a.value}),
+      ],
+      multiclassRequirements: mc?.getElement('requirements')?.innerText.trim() ?? '',
     ));
   }
   return out;
@@ -207,6 +234,15 @@ String proficiencyName(String id) {
 }
 
 String languageName(String id) => _title(id.replaceFirst(RegExp(r'^ID_(LANGUAGE_)?'), ''));
+
+/// Name of a spell from its element, or from its id when the spell lives in
+/// another pack ("ID_PHB_SPELL_CURE_WOUNDS" -> "Cure Wounds").
+String spellNameFromId(String id, Map<String, AuroraElement> byId) {
+  final e = byId[id];
+  if (e != null) return e.name;
+  final m = RegExp(r'_SPELL_(.+)$').firstMatch(id);
+  return _title(m?.group(1) ?? id);
+}
 
 String slug(String s) =>
     s.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '-').replaceAll(RegExp(r'^-|-$'), '');
@@ -310,7 +346,15 @@ class AuroraConverter {
       p.backgrounds.add(_background(e));
     }
     for (final e in ofType('Feat')) {
-      p.feats.add(Feat('pk-${e.id.toLowerCase()}', e.name, 'general', e.description)..source = _src(e));
+      final f = Feat('pk-${e.id.toLowerCase()}', e.name, 'general', e.description)..source = _src(e);
+      f.abilityBonus = _abilityStats(e);
+      for (final st in e.stats()) {
+        final v = int.tryParse(st['value'] ?? '');
+        if (v == null) continue;
+        if (st['name'] == 'speed') f.speedBonus += v;
+        if (st['name'] == 'initiative') f.initiativeBonus += v;
+      }
+      p.feats.add(f);
     }
     for (final e in ofType('Spell')) {
       p.spells.add(_spell(e));
@@ -372,6 +416,58 @@ class AuroraConverter {
     final c = e.setters['cost'];
     if (c == null || c.isEmpty) return '';
     return '$c ${e.setterAttrs['cost']?['currency'] ?? 'gp'}';
+  }
+
+  // ---------- choose-N features
+
+  /// Turns <select type="Class Feature|Archetype Feature"> picks (invocations,
+  /// metamagic, maneuvers, totems...) into choice groups.
+  List<ChoiceGroup> _choiceGroups(Iterable<AuroraElement> scan, Map<String, int> featureLevel) {
+    final groups = <String, ChoiceGroup>{};
+    for (final f in scan) {
+      for (final type in const ['Class Feature', 'Archetype Feature']) {
+        for (final sel in f.selects(type)) {
+          final sup = (sel['supports'] ?? '').split(',').map((x) => x.trim()).where((x) => x.isNotEmpty).toList();
+          if (sup.isEmpty || sup.any((x) => x.contains(r'$('))) continue;
+          final first = sup.first.toLowerCase();
+          if (first.startsWith('improvement option') || first == 'fighting style' || first == 'expertise') continue;
+          final options = [
+            for (final o in all.where((o) => (o.type == 'Class Feature' || o.type == 'Archetype Feature') && o.supportsAll(sup)))
+              ChoiceOption('pk-${o.id.toLowerCase()}', o.name,
+                  '${o.prerequisite.isEmpty ? '' : 'Prerequisite: ${o.prerequisite}. '}${o.description}', o.minLevel),
+          ];
+          if (options.isEmpty) continue;
+          final id = slug(sup.first);
+          final name = (sel['name'] ?? sup.first).replaceAll(RegExp(r'\s*\(.*\)\s*$'), '');
+          final lvl = sel.level ?? featureLevel[f.id] ?? 1;
+          final g = groups.putIfAbsent(id, () => ChoiceGroup(id, name, {}, []));
+          g.gains[lvl] = (g.gains[lvl] ?? 0) + sel.number;
+          for (final o in options) {
+            if (!g.options.any((x) => x.id == o.id)) g.options.add(o);
+          }
+        }
+      }
+    }
+    return groups.values.toList();
+  }
+
+  /// <grant type="Spell"> entries (domain spells, racial spells...).
+  List<GrantedSpell> _grantedSpells(Iterable<AuroraElement> scan, Map<String, int> featureLevel, {bool prepared = true}) {
+    final out = <GrantedSpell>[];
+    for (final f in scan) {
+      for (final g in f.grants('Spell')) {
+        final id = g['id'];
+        if (id == null) continue;
+        final name = spellNameFromId(id, byId);
+        if (out.any((x) => x.name == name)) continue;
+        out.add(GrantedSpell(name, g.level ?? featureLevel[f.id] ?? 1, prepared));
+      }
+      for (final id in f.spellExtend) {
+        final name = spellNameFromId(id, byId);
+        if (!out.any((x) => x.name == name)) out.add(GrantedSpell(name, 1, false));
+      }
+    }
+    return out;
   }
 
   // ---------- races
@@ -442,7 +538,8 @@ class AuroraConverter {
       if (s.supports.any((x) => x.toLowerCase() == e.name.toLowerCase())) subs.add(_subrace(s));
     }
     final first = e.description.split('\n').first;
-    return Species(
+    final raceTraits = [e, for (final g in e.grants('Racial Trait')) if (byId[g['id']] != null) byId[g['id']]!];
+    final sp = Species(
       id: 'pk-${e.id.toLowerCase()}',
       name: e.name,
       size: size.isEmpty ? 'Medium' : size,
@@ -460,6 +557,8 @@ class AuroraConverter {
       traits: traits,
       subraces: subs,
     );
+    sp.spells = _grantedSpells(raceTraits, const {});
+    return sp;
   }
 
   Species _variant(AuroraElement v, AuroraElement parent) {
@@ -485,8 +584,10 @@ class AuroraConverter {
 
   Subrace _subrace(AuroraElement s) {
     final (traits, sk, _) = _traitsOf(s);
+    final scan = [s, for (final g in s.grants('Racial Trait')) if (byId[g['id']] != null) byId[g['id']]!];
     return Subrace('pk-${s.id.toLowerCase()}', s.name, s.description.split('\n').first, _abilityStats(s), traits, sk)
-      ..source = _src(s);
+      ..source = _src(s)
+      ..spells = _grantedSpells(scan, const {});
   }
 
   // ---------- backgrounds
@@ -787,11 +888,12 @@ class AuroraConverter {
         resources: res,
       ));
     }
+    final choices = _choiceGroups(scan, featureLevel);
     final top = levels.last.slots;
     final caster = castName == null
         ? 'none'
         : (id == 'warlock' ? 'pact' : (top[8] > 0 ? 'full' : (top[4] > 0 ? 'half' : 'third')));
-    return CharClass(
+    final cls = CharClass(
       id: id,
       name: e.name,
       hitDie: hd,
@@ -810,7 +912,33 @@ class AuroraConverter {
       fightingStyleLevel: fightingLevel,
       fightingStyles: styles,
       levels: levels,
-    )..source = _src(e);
+    )
+      ..source = _src(e)
+      ..choices = choices;
+    _multiclass(e, cls);
+    return cls;
+  }
+
+  void _multiclass(AuroraElement e, CharClass cls) {
+    for (final g in e.multiclassRules.where((r) => r.kind == 'grant' && r['type'] == 'Proficiency')) {
+      final pid = g['id'] ?? '';
+      final name = proficiencyName(pid);
+      cls.multiclassProficiencies.add(name);
+      if (pid.startsWith('ID_PROFICIENCY_ARMOR_PROFICIENCY_')) {
+        final a = name.toLowerCase();
+        if (a.contains('light')) cls.multiclassArmor.add('light-armor');
+        if (a.contains('medium')) cls.multiclassArmor.add('medium-armor');
+        if (a.contains('heavy')) cls.multiclassArmor.add('heavy-armor');
+        if (a.contains('shield')) cls.multiclassArmor.add('shields');
+      }
+    }
+    cls.multiclassSkills = e.multiclassRules
+        .where((r) => r.kind == 'select' && r['type'] == 'Proficiency' && (r['supports'] ?? '').toLowerCase().contains('skill'))
+        .fold<int>(0, (a, r) => a + r.number);
+    for (final m in RegExp(r'\[(str|dex|con|int|wis|cha):(\d+)\]').allMatches(e.multiclassRequirements)) {
+      cls.multiclassNeeds[m.group(1)!] = int.parse(m.group(2)!);
+    }
+    cls.multiclassNeedsAny = e.multiclassRequirements.contains('||');
   }
 
   Subclass _archetype(AuroraElement a) {
@@ -826,17 +954,37 @@ class AuroraConverter {
     }
     traits.sort((x, y) => x.level.compareTo(y.level));
     final sc = Subclass('pk-${a.id.toLowerCase()}', a.name, a.description.split('\n').first, traits)..source = _src(a);
+    sc.choices = _choiceGroups(feats, featureLevel);
+    sc.spells = _grantedSpells(feats, featureLevel);
     for (final f in feats) {
       final cast = f.spellcasting;
       if (cast == null || cast['extend'] == 'true') continue;
       final name = cast['name'] ?? a.name;
       sc.castingAbility = _abilityWords[(cast['ability'] ?? '').toLowerCase()];
-      final list = (f.spellList ?? 'Wizard').split(RegExp(r'[,(|]')).first.trim();
+      final listText = f.spellList ?? 'Wizard';
+      final list = listText.split(RegExp(r'[,(|]')).first.trim();
       sc.castingList = slug(list.isEmpty ? 'Wizard' : list);
+      final schools = RegExp(r'\(([^)]*)\)').firstMatch(listText)?.group(1);
+      if (schools != null) {
+        sc.castingSchools = schools.split('||').map((x) => x.trim().toLowerCase()).where((x) => x.isNotEmpty).toList();
+      }
       sc.slotsByLevel = _slots(feats, name, featureLevel);
       final (c, k) = _spellCounts(feats, name, featureLevel);
       sc.cantripsByLevel = c;
       sc.knownByLevel = k;
+      // Picks that may come from any school ("(Wizard||$(spellcasting:list))").
+      final any = {for (var l = 1; l <= 20; l++) l: 0};
+      for (final x in feats) {
+        for (final sel in x.selects('Spell')) {
+          final sup = sel['supports'] ?? '';
+          if (sel['spellcasting']?.toLowerCase() != name.toLowerCase() || !sup.contains('||')) continue;
+          final from = sel.level ?? featureLevel[x.id] ?? 3;
+          for (var l = from; l <= 20; l++) {
+            any[l] = any[l]! + sel.number;
+          }
+        }
+      }
+      sc.anySchoolByLevel = any;
     }
     return sc;
   }
@@ -845,6 +993,27 @@ class AuroraConverter {
 /// Merges converted pack content into a ruleset built from the SRD.
 /// Things the SRD already has (same name) are kept; new subraces, subclasses
 /// and spell class lists are added to them.
+String _groupKey(String name) {
+  final n = name.toLowerCase().replaceAll(RegExp(r'[^a-z ]'), '').trim();
+  return n.endsWith('s') ? n.substring(0, n.length - 1) : n;
+}
+
+/// Adds a pack's options to the SRD's version of the same feature (e.g. the
+/// full list of Eldritch Invocations), keeping the SRD's counts.
+void _mergeChoices(List<ChoiceGroup> into, List<ChoiceGroup> from) {
+  for (final g in from) {
+    final same = into.where((x) => _groupKey(x.name) == _groupKey(g.name)).toList();
+    if (same.isEmpty) {
+      into.add(g);
+      continue;
+    }
+    final target = same.first;
+    for (final o in g.options) {
+      if (!target.options.any((x) => x.name.toLowerCase() == o.name.toLowerCase())) target.options.add(o);
+    }
+  }
+}
+
 /// Matching key for names that differ only in wording between the SRD and
 /// a book ("Life" / "Life Domain", "Leather Armor" / "Leather").
 String nameKey(String name, [String? parent]) {
@@ -889,6 +1058,7 @@ void mergePack(RuleSet set, PackContent p) {
     for (final sc in c.subclasses) {
       if (!hasSub(existing.first.subclasses, sc.name)) existing.first.subclasses.add(sc);
     }
+    _mergeChoices(existing.first.choices, c.choices);
   }
   p.subclasses.forEach((classId, list) {
     final target = set.classes.where((c) => c.id == classId).toList();

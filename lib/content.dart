@@ -75,6 +75,73 @@ class Trait {
 
 List<Trait> _traits(dynamic v) => _maps(v).map(Trait.fromJson).toList();
 
+/// One option in a "choose N" feature (an invocation, a metamagic, a maneuver...).
+class ChoiceOption {
+  final String id, name, text;
+
+  /// Class level needed before it can be picked.
+  final int minLevel;
+  ChoiceOption(this.id, this.name, this.text, [this.minLevel = 1]);
+  ChoiceOption.fromJson(J j)
+      : id = j['id'] as String,
+        name = j['name'] as String,
+        text = (j['text'] as String?) ?? '',
+        minLevel = (j['minLevel'] as num?)?.toInt() ?? 1;
+}
+
+/// A feature that has you pick options as you level: Eldritch Invocations,
+/// Metamagic, Battle Master maneuvers, Favored Enemy...
+class ChoiceGroup {
+  final String id, name;
+
+  /// How many more picks you get at each class level (added up as you level).
+  final Map<int, int> gains;
+  final List<ChoiceOption> options;
+  ChoiceGroup(this.id, this.name, this.gains, this.options);
+  ChoiceGroup.fromJson(J j)
+      : id = j['id'] as String,
+        name = j['name'] as String,
+        gains = (j['gains'] as J? ?? {}).map((k, v) => MapEntry(int.parse(k), (v as num).toInt())),
+        options = _maps(j['options']).map(ChoiceOption.fromJson).toList();
+
+  int allowedAt(int level) {
+    var n = 0;
+    gains.forEach((l, g) {
+      if (l <= level) n += g;
+    });
+    return n;
+  }
+
+  /// No list of options in the content: the player writes what they picked.
+  bool get freeText => options.isEmpty;
+}
+
+List<ChoiceGroup> _groups(dynamic v) => _maps(v).map(ChoiceGroup.fromJson).toList();
+
+/// A spell you get from your subclass or species without picking it
+/// (domain spells, oath spells, Infernal Legacy...).
+class GrantedSpell {
+  final String name;
+
+  /// Class level (or character level for species) when you get it.
+  final int level;
+
+  /// true: always prepared and doesn't count against your limit.
+  /// false: only added to the list you can pick from (e.g. Warlock patrons).
+  final bool prepared;
+
+  /// Only when this choice option was picked (e.g. the Land druid's terrain).
+  final String? requires;
+  const GrantedSpell(this.name, this.level, [this.prepared = true, this.requires]);
+  GrantedSpell.fromJson(J j)
+      : name = j['name'] as String,
+        level = (j['level'] as num?)?.toInt() ?? 1,
+        prepared = (j['prepared'] as bool?) ?? true,
+        requires = j['requires'] as String?;
+}
+
+List<GrantedSpell> _granted(dynamic v) => _maps(v).map(GrantedSpell.fromJson).toList();
+
 class Subrace {
   /// Where this came from: 'SRD 5.1', 'SRD 5.2' or an imported pack's book name.
   String source = 'SRD';
@@ -82,6 +149,7 @@ class Subrace {
   final Map<String, int> abilityBonus;
   final List<Trait> traits;
   final List<String> skills;
+  List<GrantedSpell> spells = [];
   Subrace(this.id, this.name, this.text, this.abilityBonus, this.traits, this.skills);
   Subrace.fromJson(J j)
       : id = j['id'] as String,
@@ -89,7 +157,8 @@ class Subrace {
         text = (j['text'] as String?) ?? '',
         abilityBonus = _intMap(j['abilityBonus']),
         traits = _traits(j['traits']),
-        skills = _strs(j['skills']);
+        skills = _strs(j['skills']),
+        spells = _granted(j['spells']);
 }
 
 class Species {
@@ -104,6 +173,7 @@ class Species {
   final List<String> skills;
   final List<Trait> traits;
   final List<Subrace> subraces;
+  List<GrantedSpell> spells = [];
   Species({
     required this.id,
     required this.name,
@@ -138,7 +208,8 @@ class Species {
         abilityChoiceFrom = _strs((j['abilityChoice'] as J?)?['from']),
         skills = _strs(j['skills']),
         traits = _traits(j['traits']),
-        subraces = _maps(j['subraces']).map(Subrace.fromJson).toList();
+        subraces = _maps(j['subraces']).map(Subrace.fromJson).toList(),
+        spells = _granted(j['spells']);
 }
 
 class Resource {
@@ -194,13 +265,23 @@ class Subclass {
   Map<int, int> cantripsByLevel = {};
   Map<int, int> knownByLevel = {};
 
+  /// Schools a third caster must pick from (e.g. abjuration and evocation),
+  /// and how many picks by level may come from any school.
+  List<String> castingSchools = [];
+  Map<int, int> anySchoolByLevel = {};
+
+  List<ChoiceGroup> choices = [];
+  List<GrantedSpell> spells = [];
+
   Subclass(this.id, this.name, this.text, this.features);
 
   Subclass.fromJson(J j)
       : id = j['id'] as String,
         name = j['name'] as String,
         text = (j['text'] as String?) ?? '',
-        features = _traits(j['features']);
+        features = _traits(j['features']),
+        choices = _groups(j['choices']),
+        spells = _granted(j['spells']);
 }
 
 class StyleOption {
@@ -225,6 +306,17 @@ class CharClass {
   final List<StyleOption> fightingStyles;
   final List<ClassLevel> levels;
   final List<Subclass> subclasses;
+  List<ChoiceGroup> choices = [];
+
+  /// Multiclassing: what you get when this isn't your first class, and the
+  /// ability scores you need (all of [multiclassNeeds], or any one when
+  /// [multiclassNeedsAny]).
+  List<String> multiclassProficiencies = [];
+  List<String> multiclassArmor = [];
+  int multiclassSkills = 0;
+  Map<String, int> multiclassNeeds = {};
+  bool multiclassNeedsAny = false;
+
   CharClass({
     required this.id,
     required this.name,
@@ -273,10 +365,65 @@ class CharClass {
             (j['expertiseLevels'] as List? ?? []).map((e) => (e as num).toInt()).toList(),
         fightingStyles = _maps(j['fightingStyles']).map(StyleOption.fromJson).toList(),
         levels = _maps(j['levels']).map(ClassLevel.fromJson).toList(),
-        subclasses = _maps(j['subclasses']).map(Subclass.fromJson).toList();
+        subclasses = _maps(j['subclasses']).map(Subclass.fromJson).toList(),
+        choices = _groups(j['choices']);
 
   ClassLevel at(int level) => levels.firstWhere((l) => l.level == level, orElse: () => levels.first);
+
+  /// Fills in the multiclassing rules for the standard classes by name.
+  void applyMulticlassDefaults(String rules) {
+    final key = name.toLowerCase();
+    final d = (rules == '2024' ? _multiclass2024 : _multiclass2014)[key];
+    if (d == null) {
+      if (multiclassNeeds.isEmpty && spellAbility != null) multiclassNeeds = {spellAbility!: 13};
+      return;
+    }
+    if (multiclassProficiencies.isEmpty) multiclassProficiencies = List.of(d.$1);
+    if (multiclassArmor.isEmpty) {
+      multiclassArmor = [
+        for (final p in d.$1)
+          if (p == 'Light Armor') 'light-armor' else if (p == 'Medium Armor') 'medium-armor' else if (p == 'Shields') 'shields',
+      ];
+    }
+    if (multiclassSkills == 0) multiclassSkills = d.$2;
+    if (multiclassNeeds.isEmpty) {
+      multiclassNeeds = Map.of(d.$3);
+      multiclassNeedsAny = d.$4;
+    }
+  }
 }
+
+// name -> (proficiencies, skills, ability needs, needs any one)
+const _multiclass2014 = <String, (List<String>, int, Map<String, int>, bool)>{
+  'barbarian': (['Shields', 'Simple Weapons', 'Martial Weapons'], 0, {'str': 13}, false),
+  'bard': (['Light Armor', 'One musical instrument'], 1, {'cha': 13}, false),
+  'cleric': (['Light Armor', 'Medium Armor', 'Shields'], 0, {'wis': 13}, false),
+  'druid': (['Light Armor', 'Medium Armor', 'Shields'], 0, {'wis': 13}, false),
+  'fighter': (['Light Armor', 'Medium Armor', 'Shields', 'Simple Weapons', 'Martial Weapons'], 0, {'str': 13, 'dex': 13}, true),
+  'monk': (['Simple Weapons', 'Shortswords'], 0, {'dex': 13, 'wis': 13}, false),
+  'paladin': (['Light Armor', 'Medium Armor', 'Shields', 'Simple Weapons', 'Martial Weapons'], 0, {'str': 13, 'cha': 13}, false),
+  'ranger': (['Light Armor', 'Medium Armor', 'Shields', 'Simple Weapons', 'Martial Weapons'], 1, {'dex': 13, 'wis': 13}, false),
+  'rogue': (['Light Armor', "Thieves' Tools"], 1, {'dex': 13}, false),
+  'sorcerer': (<String>[], 0, {'cha': 13}, false),
+  'warlock': (['Light Armor', 'Simple Weapons'], 0, {'cha': 13}, false),
+  'wizard': (<String>[], 0, {'int': 13}, false),
+  'artificer': (['Light Armor', 'Medium Armor', 'Shields', "Thieves' Tools", "Tinker's Tools"], 0, {'int': 13}, false),
+};
+
+const _multiclass2024 = <String, (List<String>, int, Map<String, int>, bool)>{
+  'barbarian': (['Shields', 'Martial Weapons'], 0, {'str': 13}, false),
+  'bard': (['Light Armor', 'One musical instrument'], 1, {'cha': 13}, false),
+  'cleric': (['Light Armor', 'Medium Armor', 'Shields'], 0, {'wis': 13}, false),
+  'druid': (['Light Armor', 'Shields'], 0, {'wis': 13}, false),
+  'fighter': (['Light Armor', 'Medium Armor', 'Shields', 'Martial Weapons'], 0, {'str': 13, 'dex': 13}, true),
+  'monk': (<String>[], 0, {'dex': 13, 'wis': 13}, false),
+  'paladin': (['Light Armor', 'Medium Armor', 'Shields', 'Martial Weapons'], 0, {'str': 13, 'cha': 13}, false),
+  'ranger': (['Light Armor', 'Medium Armor', 'Shields', 'Martial Weapons'], 1, {'dex': 13, 'wis': 13}, false),
+  'rogue': (['Light Armor', "Thieves' Tools"], 1, {'dex': 13}, false),
+  'sorcerer': (<String>[], 0, {'cha': 13}, false),
+  'warlock': (['Light Armor'], 0, {'cha': 13}, false),
+  'wizard': (<String>[], 0, {'int': 13}, false),
+};
 
 class Background {
   /// Where this came from: 'SRD 5.1', 'SRD 5.2' or an imported pack's book name.
@@ -321,6 +468,11 @@ class Feat {
   /// Where this came from: 'SRD 5.1', 'SRD 5.2' or an imported pack's book name.
   String source = 'SRD';
   final String id, name, category, text;
+
+  /// Fixed bonuses from imported feats (e.g. +1 Constitution, +10 speed).
+  Map<String, int> abilityBonus = {};
+  int speedBonus = 0;
+  int initiativeBonus = 0;
   Feat(this.id, this.name, this.category, this.text);
   Feat.fromJson(J j)
       : id = j['id'] as String,
@@ -620,6 +772,9 @@ class Content {
     for (final r in _raw.keys) {
       final set = RuleSet.fromJson(_raw[r]!);
       packMerger?.call(set);
+      for (final c in set.classes) {
+        c.applyMulticlassDefaults(r);
+      }
       _sets[r] = set;
     }
   }

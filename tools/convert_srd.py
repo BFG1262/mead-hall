@@ -168,6 +168,100 @@ def dice_str(v):
     return v
 
 
+def _opt_level(f):
+    for pr in f.get('prerequisites') or []:
+        if pr.get('type') == 'level' and pr.get('level'):
+            return pr['level']
+    return 1
+
+
+def _prereq_text(f):
+    out = []
+    for pr in f.get('prerequisites') or []:
+        if pr.get('type') == 'level' and pr.get('level'):
+            out.append(f"level {pr['level']}")
+        elif pr.get('type') == 'spell':
+            out.append(pr['spell'].split('/')[-1].replace('-', ' ') + ' cantrip')
+        elif pr.get('type') == 'feature':
+            out.append(pr['feature'].split('/')[-1].replace('-', ' '))
+    return ('Prerequisite: ' + ', '.join(out) + '. ') if out else ''
+
+
+def choice_groups_2014(feats, levels, cid):
+    """'Choose N' features (Metamagic, Invocations, Hunter's Prey...), by
+    subclass index (None for the class itself)."""
+    groups = {}
+    for f in feats.values():
+        if f.get('class', {}).get('index') != cid:
+            continue
+        fs = f.get('feature_specific') or {}
+        idx = f['index']
+        if idx in ('fighter-fighting-style', 'paladin-fighting-style', 'ranger-fighting-style'):
+            continue
+        options, choose = None, 1
+        if 'subfeature_options' in fs:
+            so = fs['subfeature_options']
+            choose = so.get('choose', 1)
+            options = []
+            for o in so['from']['options']:
+                of = feats.get(o.get('item', {}).get('index'))
+                if of:
+                    options.append({'id': of['index'], 'name': of['name'].split(': ')[-1],
+                                    'text': _prereq_text(of) + text(of), 'minLevel': _opt_level(of)})
+        else:
+            for k, v in fs.items():
+                if k.endswith('_type_options'):
+                    choose = v.get('choose', 1)
+                    options = [{'id': re.sub(r'[^a-z0-9]+', '-', x.lower()), 'name': x.title(), 'text': ''}
+                               for x in v['from']['options'] if isinstance(x, str)]
+            if 'invocations' in fs:
+                options = []
+                for o in fs['invocations']:
+                    of = feats.get(o['index'])
+                    if of:
+                        options.append({'id': of['index'], 'name': of['name'].split(': ')[-1],
+                                        'text': _prereq_text(of) + text(of), 'minLevel': _opt_level(of)})
+                choose = 0  # counts come from the class table
+        if options is None:
+            continue
+        key = re.sub(r'-\d+(-[a-z-]+)?$', '', idx)
+        sub = (f.get('subclass') or {}).get('index')
+        g = groups.setdefault((sub, key), {'id': key, 'name': re.sub(r'\s*\(.*\)$', '', f['name']).split(': ')[0],
+                                           'gains': {}, 'options': []})
+        if choose:
+            g['gains'][str(f['level'])] = g['gains'].get(str(f['level']), 0) + choose
+        for o in options:
+            if not any(x['id'] == o['id'] for x in g['options']):
+                g['options'].append(o)
+        if 'invocations' in fs:
+            prev = 0
+            for lv in sorted([l for l in levels if l.get('class', {}).get('index') == cid and 'subclass' not in l],
+                             key=lambda l: l['level']):
+                n = (lv.get('class_specific') or {}).get('invocations_known') or 0
+                if n > prev:
+                    g['gains'][str(lv['level'])] = n - prev
+                    prev = n
+    return groups
+
+
+def choice_groups_2024(levels, cid):
+    """The 2024 SRD names these features but doesn't list their options, so
+    the player writes in what they picked."""
+    out = []
+    if cid == 'warlock':
+        gains, prev = {}, 0
+        for lv in sorted([l for l in levels if l.get('class', {}).get('index') == cid and 'subclass' not in l],
+                         key=lambda l: l['level']):
+            n = (lv.get('class_specific') or {}).get('eldritch_invocations') or 0
+            if n > prev:
+                gains[str(lv['level'])] = n - prev
+                prev = n
+        out.append({'id': 'eldritch-invocations', 'name': 'Eldritch Invocations', 'gains': gains, 'options': []})
+    if cid == 'sorcerer':
+        out.append({'id': 'metamagic', 'name': 'Metamagic', 'gains': {'2': 2, '10': 2, '17': 2}, 'options': []})
+    return out
+
+
 def classes(rules):
     cls_data = load(rules, 'Classes')
     levels = load(rules, 'Levels')
@@ -248,6 +342,9 @@ def classes(rules):
         # 2014 subclass pick level for some classes is level 1/2
         if subclass_level is None:
             subclass_level = 3
+        groups = choice_groups_2014(feats, levels, cid) if rules == '2014' else {}
+        class_choices = ([g for (sb, _), g in groups.items() if sb is None] if rules == '2014'
+                         else choice_groups_2024(levels, cid))
         subs = []
         for s in sub_data:
             if s['class']['index'] != cid:
@@ -265,7 +362,22 @@ def classes(rules):
                 sf = [{'level': f['level'], 'name': f['name'], 'text': text(f)} for f in s.get('features', [])]
                 sub_text = text(s)
             sf.sort(key=lambda x: x['level'])
-            subs.append({'id': s['index'], 'name': s['name'], 'text': sub_text, 'features': sf})
+            granted = []
+            for sp in s.get('spells') or []:
+                lvl, req = 1, None
+                for pr in sp.get('prerequisites') or []:
+                    m = re.search(r'-(\d+)$', pr.get('index', ''))
+                    if pr.get('type') == 'level' and m:
+                        lvl = int(m.group(1))
+                    if pr.get('type') == 'feature':
+                        req = pr.get('index')
+                g = {'name': sp['spell']['name'], 'level': lvl, 'prepared': cid != 'warlock'}
+                if req:
+                    g['requires'] = req
+                granted.append(g)
+            subs.append({'id': s['index'], 'name': s['name'], 'text': sub_text, 'features': sf,
+                         'choices': [g for (sb, _), g in groups.items() if sb == s['index']],
+                         'spells': granted})
         caster = 'none'
         if sc:
             full = lv_out[-1]['slots']
@@ -289,7 +401,7 @@ def classes(rules):
             'subclassLevel': subclass_level, 'asiLevels': asi_levels,
             'fightingStyleLevel': fighting_level, 'fightingStyles': fighting_opts,
             'expertiseLevels': expertise,
-            'levels': lv_out, 'subclasses': subs,
+            'levels': lv_out, 'subclasses': subs, 'choices': class_choices,
         })
     return out
 

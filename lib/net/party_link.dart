@@ -24,7 +24,7 @@ Map<String, dynamic> publicView(Character c) {
     'name': c.name,
     'level': c.level,
     'species': s.speciesName,
-    'class': s.charClass?.name ?? '',
+    'class': s.classLabel,
     if (share['ac'] ?? false) 'ac': s.armorClass,
     if (share['hpExact'] ?? false) ...{'hp': s.hpCurrent, 'maxHp': s.maxHp},
     if (share['hpStatus'] ?? false) 'health': s.healthStatus,

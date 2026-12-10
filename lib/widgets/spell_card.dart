@@ -19,6 +19,9 @@ class SpellCard extends StatefulWidget {
   /// Called when the spell is cast. [ritual] is true for a ritual casting.
   final void Function(bool ritual) onCast;
 
+  /// A small line shown under the title (e.g. where a granted spell comes from).
+  final String? note;
+
   const SpellCard({
     super.key,
     required this.sheet,
@@ -27,6 +30,7 @@ class SpellCard extends StatefulWidget {
     required this.realDice,
     required this.spendSlot,
     required this.onCast,
+    this.note,
   });
 
   @override
@@ -90,7 +94,7 @@ class _SpellCardState extends State<SpellCard> {
       if (sp.attack != null) {
         status = null;
       } else if (sp.save != null) {
-        status = 'Tell the DM: each target makes a ${abilityNames[sp.save]} saving throw against DC ${s.spellSaveDc}.'
+        status = 'Tell the DM: each target makes a ${abilityNames[sp.save]} saving throw against DC ${s.spellSaveDcFor(sp)}.'
             '${_damage != null ? ' Then roll damage.' : ''}';
         canRollEffect = _damage != null;
       } else if (_heal != null) {
@@ -106,7 +110,7 @@ class _SpellCardState extends State<SpellCard> {
   Future<void> _rollAttack() async {
     final r = await showRollDialog(context,
         label: '$_name: ${sp.name} (spell attack)',
-        expr: DiceExpr.parse('1d20${signed(s.spellAttack)}'),
+        expr: DiceExpr.parse('1d20${signed(s.spellAttackFor(sp))}'),
         realDice: widget.realDice,
         allowAdvantage: true,
         beginner: widget.beginner,
@@ -160,12 +164,13 @@ class _SpellCardState extends State<SpellCard> {
           else if (sp.castingTime.toLowerCase().contains('reaction')) 'REACTION'
           else sp.castingTime,
           sp.range,
-          if (sp.attack != null) 'Attack ${signed(s.spellAttack)}',
-          if (sp.save != null) '${sp.save!.toUpperCase()} save DC ${s.spellSaveDc}',
+          if (sp.attack != null) 'Attack ${signed(s.spellAttackFor(sp))}',
+          if (sp.save != null) '${sp.save!.toUpperCase()} save DC ${s.spellSaveDcFor(sp)}',
           if (_damage != null) '${_damage!} ${sp.damage?.type ?? ''}',
           if (_heal != null) 'Heals ${_heal!}',
           if (sp.concentration) 'Concentration',
           if (sp.ritual) 'Ritual',
+          if (widget.note != null) widget.note!,
         ].join('  ·  ')),
         childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
         expandedCrossAxisAlignment: CrossAxisAlignment.start,
@@ -183,7 +188,7 @@ class _SpellCardState extends State<SpellCard> {
             Text(sp.attack != null
                 ? 'Cast it, then roll to hit. If it hits, roll damage.'
                 : sp.save != null
-                    ? 'Cast it and tell the DM which save the targets make and your DC (${s.spellSaveDc}).'
+                    ? 'Cast it and tell the DM which save the targets make and your DC (${s.spellSaveDcFor(sp)}).'
                     : 'Cast it and read the effect to the DM.'),
           const SizedBox(height: 8),
           Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [

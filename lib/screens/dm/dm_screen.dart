@@ -341,7 +341,7 @@ class _DmScreenState extends State<DmScreen> {
         highlight: s.hpCurrent == 0,
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(ch.name, style: theme.textTheme.titleLarge),
-          Text('Level ${ch.level} ${s.species?.name ?? ''} ${s.charClass?.name ?? ''}',
+          Text('Level ${ch.level} ${s.species?.name ?? ''} ${s.classLabel}',
               style: const TextStyle(color: RK.grey)),
           const SizedBox(height: 8),
           HealthBar(current: s.hpCurrent, max: s.maxHp, temp: ch.hpTemp),

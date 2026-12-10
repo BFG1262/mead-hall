@@ -25,9 +25,10 @@
     </rules>
   </element>
   <element name="Stone Skin" type="Racial Trait" source="Test Pack" id="ID_TEST_RACIAL_TRAIT_STONE_SKIN">
-    <description><p>Your skin is tough as rock. You are proficient in Athletics.</p></description>
+    <description><p>Your skin is tough as rock. You are proficient in Athletics, and you know the Pebble Shot cantrip.</p></description>
     <rules>
       <grant type="Proficiency" id="ID_PROFICIENCY_SKILL_ATHLETICS" />
+      <grant type="Spell" id="ID_TEST_SPELL_PEBBLE_SHOT" />
     </rules>
   </element>
   <element name="Hill Stoneborn" type="Sub Race" source="Test Pack" id="ID_TEST_SUB_RACE_HILL_STONEBORN">
@@ -98,7 +99,11 @@
   </element>
 
   <element name="Rock Steady" type="Feat" source="Test Pack" id="ID_TEST_FEAT_ROCK_STEADY">
-    <description><p>You can't be pushed while you stand still.</p></description>
+    <description><p>You can't be pushed while you stand still. Increase your Constitution by 1 and your speed by 5 feet.</p></description>
+    <rules>
+      <stat name="constitution" value="1" />
+      <stat name="speed" value="5" />
+    </rules>
   </element>
 
   <!-- Spells -->
@@ -214,9 +219,39 @@
       <grant type="Class Feature" id="ID_TEST_CF_GEOMANCER_SPELLCASTING" level="1" />
       <grant type="Class Feature" id="ID_TEST_CF_GEOMANCER_TREMOR" level="1" />
       <grant type="Class Feature" id="ID_TEST_CF_GEOMANCER_EARTH_PATH" level="2" />
+      <grant type="Class Feature" id="ID_TEST_CF_GEOMANCER_SECRETS" level="2" />
       <grant type="Class Feature" id="ID_TEST_CF_GEOMANCER_ASI" level="4" />
       <grant type="Class Feature" id="ID_TEST_CF_GEOMANCER_ASI" level="8" />
     </rules>
+    <multiclass id="ID_TEST_MULTICLASS_GEOMANCER">
+      <prerequisite>Wisdom 13</prerequisite>
+      <requirements>[wis:13]</requirements>
+      <rules>
+        <grant type="Proficiency" id="ID_PROFICIENCY_ARMOR_PROFICIENCY_LIGHT_ARMOR" />
+        <select type="Proficiency" name="Skill Proficiency (Geomancer Multiclass)" supports="Skill" number="1" />
+      </rules>
+    </multiclass>
+  </element>
+  <element name="Earth Secrets" type="Class Feature" source="Test Pack" id="ID_TEST_CF_GEOMANCER_SECRETS">
+    <description><p>You learn secrets of the earth.</p></description>
+    <rules>
+      <select type="Class Feature" name="Earth Secret (Level 2)" supports="Earth Secret" level="2" number="2" />
+      <select type="Class Feature" name="Earth Secret (Level 5)" supports="Earth Secret" level="5" />
+    </rules>
+  </element>
+  <element name="Stone Tongue" type="Class Feature" source="Test Pack" id="ID_TEST_ES_STONE_TONGUE">
+    <supports>Earth Secret</supports>
+    <description><p>You can talk to stones.</p></description>
+  </element>
+  <element name="Sand Step" type="Class Feature" source="Test Pack" id="ID_TEST_ES_SAND_STEP">
+    <supports>Earth Secret</supports>
+    <description><p>You move through sand freely.</p></description>
+  </element>
+  <element name="Quake Heart" type="Class Feature" source="Test Pack" id="ID_TEST_ES_QUAKE_HEART">
+    <supports>Earth Secret</supports>
+    <prerequisite>5th level</prerequisite>
+    <requirements>[level:5]</requirements>
+    <description><p>You feel every tremor.</p></description>
   </element>
   <element name="Spellcasting" type="Class Feature" source="Test Pack" id="ID_TEST_CF_GEOMANCER_SPELLCASTING">
     <description><p>You cast spells with Wisdom.</p></description>
@@ -260,6 +295,8 @@
     <description><p>You become one with granite.</p></description>
     <rules>
       <grant type="Archetype Feature" id="ID_TEST_AF_GRANITE_SKIN" level="2" />
+      <grant type="Spell" id="ID_TEST_SPELL_STONE_RAIN" level="5" prepared="true" />
+      <grant type="Spell" id="ID_PHB_SPELL_SHIELD" level="2" prepared="true" />
     </rules>
   </element>
   <element name="Granite Skin" type="Archetype Feature" source="Test Pack" id="ID_TEST_AF_GRANITE_SKIN">
@@ -278,7 +315,8 @@
       <stat name="rune carver:spellcasting:slots:1" value="1" level="4" />
       <stat name="rune carver:spellcasting:slots:2" value="2" level="7" />
       <select type="Spell" name="Cantrip (Rune Carver)" supports="Wizard, 0" level="3" number="2" spellcasting="Rune Carver" />
-      <select type="Spell" name="Spellcasting (Rune Carver)" supports="$(spellcasting:list), 1" level="3" number="3" spellcasting="Rune Carver" />
+      <select type="Spell" name="Spellcasting (Rune Carver)" supports="($(spellcasting:list)||Wizard), 1" level="3" number="1" spellcasting="Rune Carver" />
+      <select type="Spell" name="Spellcasting (Rune Carver)" supports="$(spellcasting:list), 1" level="3" number="2" spellcasting="Rune Carver" />
       <select type="Spell" name="Spellcasting (Rune Carver)" supports="$(spellcasting:list), $(spellcasting:slots)" level="4" spellcasting="Rune Carver" />
       <grant type="Archetype Feature" id="ID_TEST_AF_RUNE_CARVER_RUNES" level="3" />
     </rules>

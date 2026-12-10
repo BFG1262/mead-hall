@@ -188,7 +188,7 @@ class _CharacterListScreenState extends State<CharacterListScreen> {
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text(c.name, style: theme.textTheme.titleLarge, overflow: TextOverflow.ellipsis),
-                    Text('Level ${c.level} ${s.charClass?.name ?? '?'}',
+                    Text('Level ${c.level} ${s.classLabel.isEmpty ? '?' : s.classLabel}',
                         style: const TextStyle(color: RK.grey)),
                   ]),
                 ),
@@ -211,7 +211,7 @@ class _CharacterListScreenState extends State<CharacterListScreen> {
               ]),
               const SizedBox(height: 10),
               Text(s.speciesName +
-                  (s.subclass != null ? '  ·  ${s.subclass!.name}' : '')),
+                  (s.subclassLabel.isNotEmpty ? '  ·  ${s.subclassLabel}' : '')),
               Text('${c.rules} rules', style: const TextStyle(color: RK.grey, fontSize: 12)),
               const SizedBox(height: 10),
               HealthBar(current: s.hpCurrent, max: s.maxHp, temp: c.hpTemp),

@@ -74,6 +74,56 @@ void main() {
     await PackStore.installFromFolder(Directory('test/fixtures/pack').absolute.path);
   });
 
+  testWidgets('multiclass heroes', (tester) async {
+    tester.view.physicalSize = const Size(1600, 1000);
+    tester.view.devicePixelRatio = 1;
+    for (final rules in ['2014', '2024']) {
+      final set = Content.of(rules);
+      for (final combo in [
+        ['fighter', 'wizard'],
+        ['warlock', 'sorcerer'],
+        ['paladin', 'cleric', 'rogue'],
+        ['monk', 'barbarian'],
+      ]) {
+        for (final level in [6, 20]) {
+          final first = set.classById(combo.first)!;
+          final c = hero(rules, first, level);
+          c.extraClasses = [
+            for (final id in combo.skip(1))
+              ExtraClass(
+                classId: id,
+                level: 2,
+                skills: set.classById(id)!.multiclassSkills > 0 ? ['stealth'] : [],
+              ),
+          ];
+          final s = Sheet(c);
+          expect(s.primaryLevel, level - 2 * (combo.length - 1));
+          final list = s.classSpellList;
+          c.cantrips = list.where((x) => x.level == 0).take(s.cantripsAllowed).map((x) => x.id).toList();
+          c.spells = list.where((x) => x.level > 0).take(s.spellsAllowed).map((x) => x.id).toList();
+          final pdf = await tester.runAsync(() => buildSheetPdf(c, includeReference: true));
+          expect(pdf!.length, greaterThan(1000));
+          await tester.pumpWidget(MaterialApp(theme: buildTheme(), home: DashboardScreen(character: c)));
+          await tester.pump();
+          for (final tab in ['SPELLS', 'FEATURES', 'GEAR']) {
+            if (tab == 'SPELLS' && !Sheet(c).isCaster) continue;
+            await tester.tap(find.text(tab).first);
+            await tester.pump(const Duration(milliseconds: 400));
+            expect(tester.takeException(), isNull, reason: '${s.classLabel} $tab');
+          }
+          await tester.pumpWidget(MaterialApp(theme: buildTheme(), home: BuilderScreen(existing: c)));
+          await tester.pump();
+          for (final step in ['CLASS', 'ABILITIES', 'REVIEW']) {
+            await tester.tap(find.text(step).first);
+            await tester.pump(const Duration(milliseconds: 200));
+            expect(tester.takeException(), isNull, reason: '${s.classLabel} builder $step');
+          }
+          await tester.pumpWidget(const SizedBox());
+        }
+      }
+    }
+  });
+
   testWidgets('imported class and subclass casters', (tester) async {
     tester.view.physicalSize = const Size(1600, 1000);
     tester.view.devicePixelRatio = 1;

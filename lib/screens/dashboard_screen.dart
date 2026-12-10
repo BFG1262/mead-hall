@@ -280,7 +280,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
       return;
     }
     final con = s.mod('con');
-    final r = await _roll('Hit Die', '1d${s.hitDie}${con == 0 ? '' : signed(con)}', adv: false,
+    final die = s.nextHitDie ?? s.hitDie;
+    final r = await _roll('Hit Die', '1d$die${con == 0 ? '' : signed(con)}', adv: false,
         help: 'Roll your Hit Die and add your Constitution modifier. You heal that much.');
     if (r == null) return;
     final heal = r.total < 0 ? 0 : r.total;
@@ -302,9 +303,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
         context: context,
         builder: (ctx) => AlertDialog(
           title: const Text('SPEND HIT DICE?'),
-          content: Text('HP ${s.hpCurrent} of ${s.maxHp}. You have $_hitDiceLeft d${s.hitDie} Hit '
+          content: Text('HP ${s.hpCurrent} of ${s.maxHp}. You have $_hitDiceLeft Hit '
               '${_hitDiceLeft == 1 ? 'Die' : 'Dice'} left.\n\n'
-              'Each one you spend heals d${s.hitDie} ${signed(s.mod('con'))}. Spent dice come back on a long rest.'),
+              'The next one is a d${s.nextHitDie ?? s.hitDie}: it heals that roll ${signed(s.mod('con'))}. Spent dice come back on a long rest.'),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('DONE')),
             FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('SPEND ONE')),
@@ -353,8 +354,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
         }
       });
       if (s.pactMagic) c.slotsUsed = List.filled(9, 0);
+      final pact = s.pactSlots;
+      if (pact != null) {
+        final i = pact.$1 - 1;
+        final back = c.slotsUsed[i] < pact.$2 ? c.slotsUsed[i] : pact.$2;
+        c.slotsUsed[i] -= back;
+      }
     });
-    _snack('Short rest done. Short-rest abilities recovered${s.pactMagic ? ' and Pact Magic slots restored' : ''}.');
+    _snack('Short rest done. Short-rest abilities recovered'
+        '${s.pactMagic || s.pactSlots != null ? ' and Pact Magic slots restored' : ''}.');
     _offerHitDice();
   }
 
@@ -504,9 +512,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
       GamePanel(
         highlight: true,
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('Level ${c.level} ${sh.speciesName} ${sh.charClass?.name ?? ''}',
+          Text('Level ${c.level} ${sh.speciesName} ${sh.classLabel}',
               style: theme.textTheme.titleMedium),
-          if (sh.subclass != null) Text(sh.subclass!.name, style: const TextStyle(color: RK.grey)),
+          if (sh.subclassLabel.isNotEmpty) Text(sh.subclassLabel, style: const TextStyle(color: RK.grey)),
           const SizedBox(height: 10),
           HealthBar(current: hp, max: sh.maxHp, temp: c.hpTemp),
           const SizedBox(height: 8),
@@ -523,7 +531,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           const SizedBox(height: 6),
           Row(children: [
             Text('Hit Dice  ', style: const TextStyle(fontFamily: titleFont, fontWeight: FontWeight.w700)),
-            Text('$_hitDiceLeft of ${c.level}  (d${sh.hitDie})'),
+            Flexible(child: Text('$_hitDiceLeft of ${c.level}  (${sh.hitDiceLabel})', overflow: TextOverflow.ellipsis)),
             const Spacer(),
             TextButton(
               onPressed: _hitDiceLeft > 0 ? _spendHitDie : null,
@@ -712,11 +720,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
               Text('$name: ${_conditionText(conditions, name)}', style: const TextStyle(fontSize: 13)),
           ]),
         ),
-      if (sh.resources.isNotEmpty || sh.classNumbers.isNotEmpty || sh.charClass?.id == 'barbarian')
+      if (sh.resources.isNotEmpty || sh.classNumbers.isNotEmpty || sh.levelIn('barbarian') > 0)
         GamePanel(
           title: 'Class abilities',
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            if (sh.charClass?.id == 'barbarian')
+            if (sh.levelIn('barbarian') > 0)
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Raging'),
@@ -879,7 +887,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   }
                   _update(() => c.resourcesUsed[name] = (c.resourcesUsed[name] ?? 0) + amount);
                   if (name == 'Second Wind') {
-                    final r = await _roll('Second Wind', '1d10+${c.level}', adv: false,
+                    final r = await _roll('Second Wind', '1d10+${s.levelIn('fighter')}', adv: false,
                         help: 'Roll a d10 and add your Fighter level. You heal that much.');
                     if (r != null) {
                       _update(() {
@@ -921,10 +929,20 @@ class _DashboardScreenState extends State<DashboardScreen> {
         title: 'Spellcasting',
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Wrap(spacing: 8, runSpacing: 8, children: [
-            StatBadge(label: 'Save DC', value: '${sh.spellSaveDc}', accent: true),
-            StatBadge(label: 'Spell Atk', value: signed(sh.spellAttack)),
-            StatBadge(label: 'Ability', value: (sh.spellAbility ?? '').toUpperCase()),
+            for (final p in sh.casterParts) ...[
+              if (sh.casterParts.length > 1)
+                Padding(
+                  padding: const EdgeInsets.only(top: 14),
+                  child: Text(p.cls.name.toUpperCase(),
+                      style: const TextStyle(fontFamily: titleFont, fontWeight: FontWeight.w700)),
+                ),
+              StatBadge(label: 'Save DC', value: '${8 + sh.profBonus + sh.mod(p.spellAbility!)}', accent: true),
+              StatBadge(label: 'Spell Atk', value: signed(sh.profBonus + sh.mod(p.spellAbility!))),
+              StatBadge(label: 'Ability', value: p.spellAbility!.toUpperCase()),
+            ],
           ]),
+          if (sh.pactSlots != null)
+            _hint('${sh.pactSlots!.$2} of your level ${sh.pactSlots!.$1} slots are Pact Magic: they come back on a short rest.'),
           const SizedBox(height: 10),
           Text(sh.pactMagic ? 'Pact Magic slots (recover on a short rest)' : 'Spell slots',
               style: const TextStyle(fontFamily: titleFont, fontWeight: FontWeight.w700)),
@@ -949,6 +967,26 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 'Slots come back on a long rest.'),
         ]),
       ),
+      if (sh.grantedSpells.isNotEmpty)
+        GamePanel(
+          title: 'Always prepared',
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            if (beginner)
+              _hint('These come from your subclass or species. They don\'t count against your spells. '
+                  'Species spells are usually cast once per long rest without a slot: check the trait.'),
+            for (final g in sh.grantedSpells)
+              SpellCard(
+                key: ValueKey('gs-${g.spell.id}'),
+                sheet: sh,
+                spell: g.spell,
+                beginner: beginner,
+                realDice: realDice,
+                spendSlot: _spendSlot,
+                onCast: (ritual) => _onCast(g.spell, ritual: ritual),
+                note: g.prepared ? 'From ${g.from}' : 'On your list from ${g.from}',
+              ),
+          ]),
+        ),
       if (sh.chosenCantrips.isNotEmpty)
         GamePanel(
           title: 'Cantrips',
@@ -1006,7 +1044,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ]),
         );
     return [
-      block('${sh.charClass?.name ?? 'Class'} features', sh.classFeatures, level: true),
+      block(sh.multiclassed ? 'Class features' : '${sh.charClass?.name ?? 'Class'} features', sh.classFeatures, level: true),
       block('${sh.species?.name ?? 'Species'} traits', sh.allSpeciesTraits),
       if (sh.feats.isNotEmpty) block('Feats', [for (final f in sh.feats) Trait(f.name, f.text)]),
       if (sh.fightingStyleName != null)
