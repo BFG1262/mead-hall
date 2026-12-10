@@ -6,6 +6,7 @@ import 'package:pdf/widgets.dart' as pw;
 import 'character.dart';
 import 'content.dart';
 import 'rules.dart';
+import 'sheet_art.dart';
 
 /// Unofficial fan content notice requested by the Wizards Fan Content Policy.
 const fanContentNotice =
@@ -49,14 +50,19 @@ Future<Uint8List> buildSheetPdf(Character c, {PdfPageFormat format = PdfPageForm
   final doc = pw.Document(title: '${c.name} - Mead Hall character sheet', author: 'Mead Hall');
   final theme = pw.ThemeData.withFont(base: f.body, bold: f.bold);
 
-  doc.addPage(pw.Page(pageFormat: format, margin: const pw.EdgeInsets.all(22), theme: theme, build: (_) => _mainPage(s, f)));
+  pw.PageTheme page({double margin = 30}) => pw.PageTheme(
+        pageFormat: format,
+        margin: pw.EdgeInsets.all(margin),
+        theme: theme,
+        buildBackground: (_) => pw.FullPage(ignoreMargins: true, child: pw.CustomPaint(painter: pageFrame)),
+      );
+
+  doc.addPage(pw.Page(pageTheme: page(), build: (_) => _mainPage(s, f)));
   if (s.isCaster) {
-    doc.addPage(pw.Page(pageFormat: format, margin: const pw.EdgeInsets.all(22), theme: theme, build: (_) => _spellPage(s, f)));
+    doc.addPage(pw.Page(pageTheme: page(), build: (_) => _spellPage(s, f)));
   }
   doc.addPage(pw.MultiPage(
-    pageFormat: format,
-    margin: const pw.EdgeInsets.all(28),
-    theme: theme,
+    pageTheme: page(margin: 36),
     footer: (ctx) => _footer(f, '${c.name} - page ${ctx.pageNumber}'),
     build: (_) => _detailPages(s, f),
   ));
@@ -69,22 +75,21 @@ pw.Widget _label(_Fonts f, String text, {double size = 6.5, PdfColor color = _gr
     pw.Text(_t(text.toUpperCase()), textAlign: pw.TextAlign.center, style: pw.TextStyle(font: f.bold, fontSize: size, color: color, letterSpacing: 0.6));
 
 pw.Widget _box({required pw.Widget child, pw.EdgeInsets padding = const pw.EdgeInsets.all(5), double? height, double? width}) =>
-    pw.Container(
-      width: width,
-      height: height,
-      padding: padding,
-      decoration: pw.BoxDecoration(border: pw.Border.all(color: _line, width: 0.8), borderRadius: pw.BorderRadius.circular(4)),
-      child: child,
+    pw.CustomPaint(
+      painter: (g, size) => notchedBox(g, size),
+      child: pw.Container(width: width, height: height, padding: padding, child: child),
     );
 
-pw.Widget _titled(_Fonts f, String title, pw.Widget child, {bool fill = false}) => pw.Container(
-      padding: const pw.EdgeInsets.fromLTRB(5, 5, 5, 3),
-      decoration: pw.BoxDecoration(border: pw.Border.all(color: _line, width: 0.8), borderRadius: pw.BorderRadius.circular(4)),
-      child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
-        if (fill) pw.Expanded(child: child) else child,
-        pw.SizedBox(height: 3),
-        pw.Center(child: _label(f, title, size: 6.5, color: _ink)),
-      ]),
+pw.Widget _titled(_Fonts f, String title, pw.Widget child, {bool fill = false}) => pw.CustomPaint(
+      painter: (g, size) => notchedBox(g, size),
+      child: pw.Padding(
+        padding: const pw.EdgeInsets.fromLTRB(6, 6, 6, 3),
+        child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
+          if (fill) pw.Expanded(child: child) else child,
+          pw.SizedBox(height: 3),
+          pw.Center(child: _label(f, title, size: 6.5, color: _ink)),
+        ]),
+      ),
     );
 
 pw.Widget _dot(bool filled, {double size = 6}) => pw.Container(
@@ -130,18 +135,22 @@ pw.Widget _mainPage(Sheet s, _Fonts f) {
     pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.end, children: [
       pw.Expanded(
         flex: 4,
-        child: _box(
-          height: 56,
-          padding: const pw.EdgeInsets.fromLTRB(8, 6, 8, 4),
-          child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
-            pw.FittedBox(
-              fit: pw.BoxFit.scaleDown,
-              alignment: pw.Alignment.centerLeft,
-              child: pw.Text(_t(_cut(c.name, 40)), maxLines: 1, style: pw.TextStyle(font: f.bold, fontSize: 18)),
+        child: pw.Column(children: [
+          pw.CustomPaint(
+            painter: scrollBanner,
+            child: pw.Container(
+              height: 44,
+              padding: const pw.EdgeInsets.symmetric(horizontal: 26),
+              alignment: pw.Alignment.center,
+              child: pw.FittedBox(
+                fit: pw.BoxFit.scaleDown,
+                child: pw.Text(_t(_cut(c.name, 40)), maxLines: 1, style: pw.TextStyle(font: f.bold, fontSize: 17)),
+              ),
             ),
-            _label(f, 'Character name', color: _ink),
-          ]),
-        ),
+          ),
+          pw.SizedBox(height: 2),
+          _label(f, 'Character name', color: _ink),
+        ]),
       ),
       pw.SizedBox(width: 8),
       pw.Expanded(
@@ -173,11 +182,11 @@ pw.Widget _mainPage(Sheet s, _Fonts f) {
     pw.SizedBox(height: 8),
     pw.Expanded(
       child: pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
-        pw.SizedBox(width: 192, child: _leftSection(s, f)),
+        pw.SizedBox(width: 184, child: _leftSection(s, f)),
         pw.SizedBox(width: 8),
         pw.Expanded(child: _combatColumn(s, f)),
         pw.SizedBox(width: 8),
-        pw.SizedBox(width: 168, child: _rightColumn(s, f)),
+        pw.SizedBox(width: 156, child: _rightColumn(s, f)),
       ]),
     ),
     _footer(f, '${c.rules} rules  -  Mead Hall'),
@@ -192,11 +201,13 @@ pw.Widget _leftSection(Sheet s, _Fonts f) {
         width: 66,
         child: pw.Column(children: [
           for (final a in abilityKeys)
-            pw.Container(
+            pw.Padding(
+              padding: const pw.EdgeInsets.only(bottom: 5),
+              child: pw.CustomPaint(
+              painter: (g, size) => notchedBox(g, size, r: 8),
+              child: pw.SizedBox(
               width: 66,
               height: 64,
-              margin: const pw.EdgeInsets.only(bottom: 5),
-              decoration: pw.BoxDecoration(border: pw.Border.all(color: _line, width: 0.8), borderRadius: pw.BorderRadius.circular(6)),
               child: pw.Column(mainAxisAlignment: pw.MainAxisAlignment.spaceEvenly, children: [
                 pw.Padding(
                   padding: const pw.EdgeInsets.symmetric(horizontal: 3),
@@ -211,7 +222,7 @@ pw.Widget _leftSection(Sheet s, _Fonts f) {
                   child: pw.Text(signed(s.mod(a)), style: const pw.TextStyle(fontSize: 8.5)),
                 ),
               ]),
-            ),
+            ))),
         ]),
       ),
       pw.SizedBox(width: 6),
@@ -239,10 +250,12 @@ pw.Widget _leftSection(Sheet s, _Fonts f) {
   ]);
 }
 
-pw.Widget _smallStat(_Fonts f, String label, String value) => pw.Container(
+pw.Widget _smallStat(_Fonts f, String label, String value) => pw.Padding(
+      padding: const pw.EdgeInsets.only(bottom: 5),
+      child: pw.CustomPaint(
+      painter: (g, size) => notchedBox(g, size, r: 4),
+      child: pw.SizedBox(
       height: 22,
-      margin: const pw.EdgeInsets.only(bottom: 5),
-      decoration: pw.BoxDecoration(border: pw.Border.all(color: _line, width: 0.8), borderRadius: pw.BorderRadius.circular(4)),
       child: pw.Row(children: [
         pw.Container(
           width: 26,
@@ -253,7 +266,7 @@ pw.Widget _smallStat(_Fonts f, String label, String value) => pw.Container(
         pw.SizedBox(width: 5),
         pw.Expanded(child: _label(f, label, size: 5.8, color: _ink)),
       ]),
-    );
+    )));
 
 pw.Widget _skillColumn(Sheet s, _Fonts f) {
   final c = s.c;
