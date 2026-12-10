@@ -123,6 +123,7 @@ void main() {
       );
       File('test/goldens/sheet-fighter.pdf').writeAsBytesSync(await buildSheetPdf(fighter));
       File('test/goldens/sheet-wizard.pdf').writeAsBytesSync(await buildSheetPdf(_wizard()));
+      File('test/goldens/sheet-wizard-ref.pdf').writeAsBytesSync(await buildSheetPdf(_wizard(), includeReference: true));
     });
   });
   testWidgets('home', (t) => shot(t, const HomeScreen(), 'home'));

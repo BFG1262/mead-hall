@@ -42,9 +42,11 @@ class _Fonts {
   _Fonts(this.title, this.body, this.bold);
 }
 
-/// Builds a printable character sheet: main page, spell page (casters) and
-/// pages with the full text of features, traits and notes.
-Future<Uint8List> buildSheetPdf(Character c, {PdfPageFormat format = PdfPageFormat.a4}) async {
+/// Builds a printable character sheet laid out like the original: main page,
+/// details page and (for casters) a spell page. Optionally adds reference pages
+/// with the full text of features, traits and spells.
+Future<Uint8List> buildSheetPdf(Character c,
+    {PdfPageFormat format = PdfPageFormat.a4, bool includeReference = false}) async {
   final f = _Fonts(pw.Font.helveticaBold(), pw.Font.helvetica(), pw.Font.helveticaBold());
   final s = Sheet(c);
   final doc = pw.Document(title: '${c.name} - Mead Hall character sheet', author: 'Mead Hall');
@@ -57,15 +59,20 @@ Future<Uint8List> buildSheetPdf(Character c, {PdfPageFormat format = PdfPageForm
         buildBackground: (_) => pw.FullPage(ignoreMargins: true, child: pw.CustomPaint(painter: pageFrame)),
       );
 
+  // Same three pages as the original sheet: main, details, spells.
   doc.addPage(pw.Page(pageTheme: page(), build: (_) => _mainPage(s, f)));
+  doc.addPage(pw.Page(pageTheme: page(), build: (_) => _detailsPage(s, f)));
   if (s.isCaster) {
     doc.addPage(pw.Page(pageTheme: page(), build: (_) => _spellPage(s, f)));
   }
-  doc.addPage(pw.MultiPage(
-    pageTheme: page(margin: 36),
-    footer: (ctx) => _footer(f, '${c.name} - page ${ctx.pageNumber}'),
-    build: (_) => _detailPages(s, f),
-  ));
+  // Optional rules reference: the full text of every feature, trait and spell.
+  if (includeReference) {
+    doc.addPage(pw.MultiPage(
+      pageTheme: page(margin: 36),
+      footer: (ctx) => _footer(f, '${c.name} - reference'),
+      build: (_) => _detailPages(s, f),
+    ));
+  }
   return doc.save();
 }
 
@@ -502,7 +509,154 @@ pw.Widget _rightColumn(Sheet s, _Fonts f) {
   ]);
 }
 
-// ---------------------------------------------------------------- page 2: spells
+// ---------------------------------------------------------------- shared header pieces
+
+pw.Widget _scrollTitle(_Fonts f, String text, String label) => pw.Column(children: [
+      pw.CustomPaint(
+        painter: scrollBanner,
+        child: pw.Container(
+          height: 44,
+          padding: const pw.EdgeInsets.symmetric(horizontal: 26),
+          alignment: pw.Alignment.center,
+          child: pw.FittedBox(
+            fit: pw.BoxFit.scaleDown,
+            child: pw.Text(_t(_cut(text, 40)), maxLines: 1, style: pw.TextStyle(font: f.bold, fontSize: 17)),
+          ),
+        ),
+      ),
+      pw.SizedBox(height: 2),
+      _label(f, label, color: _ink),
+    ]);
+
+pw.Widget _blankLines(int n, {double gap = 13}) => pw.Column(children: [
+      for (var i = 0; i < n; i++)
+        pw.Container(
+          height: gap,
+          decoration: const pw.BoxDecoration(border: pw.Border(bottom: pw.BorderSide(color: PdfColors.grey500, width: 0.4))),
+        ),
+    ]);
+
+// ---------------------------------------------------------------- page 2: details (like the original)
+
+pw.Widget _detailsPage(Sheet s, _Fonts f) {
+  final c = s.c;
+  // Short one-line summaries for the "additional features" box.
+  String first(String text) {
+    final t = _t(text).replaceAll('\n', ' ').trim();
+    final dot = t.indexOf('. ');
+    return _cut(dot > 0 ? t.substring(0, dot + 1) : t, 110);
+  }
+
+  final extras = <(String, String)>[
+    for (final t in s.allSpeciesTraits) (t.name, first(t.text)),
+    for (final x in s.feats) ('Feat: ${x.name}', first(x.text)),
+    if (s.background?.feature != null) (s.background!.feature!.name, first(s.background!.feature!.text)),
+  ];
+  return pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
+    pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.end, children: [
+      pw.Expanded(flex: 4, child: _scrollTitle(f, c.name, 'Character name')),
+      pw.SizedBox(width: 8),
+      pw.Expanded(
+        flex: 7,
+        child: _box(
+          height: 56,
+          padding: const pw.EdgeInsets.fromLTRB(8, 6, 8, 4),
+          child: pw.Column(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
+            pw.Row(children: [
+              pw.Expanded(child: _field(f, 'Age', '')),
+              pw.SizedBox(width: 8),
+              pw.Expanded(child: _field(f, 'Height', '')),
+              pw.SizedBox(width: 8),
+              pw.Expanded(child: _field(f, 'Weight', '')),
+            ]),
+            pw.Row(children: [
+              pw.Expanded(child: _field(f, 'Eyes', '')),
+              pw.SizedBox(width: 8),
+              pw.Expanded(child: _field(f, 'Skin', '')),
+              pw.SizedBox(width: 8),
+              pw.Expanded(child: _field(f, 'Hair', '')),
+            ]),
+          ]),
+        ),
+      ),
+    ]),
+    pw.SizedBox(height: 10),
+    pw.Expanded(
+      child: pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
+        pw.Expanded(
+          child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
+            pw.SizedBox(height: 250, child: _titled(f, 'Character appearance', pw.Container(), fill: true)),
+            pw.SizedBox(height: 8),
+            pw.Expanded(
+              child: _titled(
+                f,
+                'Character backstory',
+                pw.Text(_t(_cut(c.notes, 2600)), style: const pw.TextStyle(fontSize: 7.5)),
+                fill: true,
+              ),
+            ),
+          ]),
+        ),
+        pw.SizedBox(width: 8),
+        pw.Expanded(
+          child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
+            pw.SizedBox(
+              height: 250,
+              child: _titled(
+                f,
+                'Allies & organizations',
+                pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+                  pw.Expanded(child: pw.Container()),
+                  pw.SizedBox(width: 6),
+                  pw.SizedBox(
+                    width: 92,
+                    child: pw.Column(children: [
+                      _field(f, 'Name', ''),
+                      pw.SizedBox(height: 4),
+                      pw.CustomPaint(
+                        painter: (g, size) => notchedBox(g, size, r: 6),
+                        child: pw.SizedBox(width: 92, height: 92),
+                      ),
+                      pw.SizedBox(height: 2),
+                      _label(f, 'Symbol', size: 5.5, color: _ink),
+                    ]),
+                  ),
+                ]),
+                fill: true,
+              ),
+            ),
+            pw.SizedBox(height: 8),
+            pw.Expanded(
+              flex: 3,
+              child: _titled(
+                f,
+                'Additional features & traits',
+                pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+                  for (final e in extras.take(14))
+                    pw.Padding(
+                      padding: const pw.EdgeInsets.only(bottom: 2.5),
+                      child: pw.RichText(
+                        text: pw.TextSpan(children: [
+                          pw.TextSpan(text: '${_t(e.$1)}. ', style: pw.TextStyle(font: f.bold, fontSize: 7)),
+                          pw.TextSpan(text: e.$2, style: const pw.TextStyle(fontSize: 7)),
+                        ]),
+                      ),
+                    ),
+                ]),
+                fill: true,
+              ),
+            ),
+            pw.SizedBox(height: 8),
+            pw.Expanded(flex: 2, child: _titled(f, 'Treasure', pw.Container(), fill: true)),
+          ]),
+        ),
+      ]),
+    ),
+    _footer(f, '${c.rules} rules  -  Mead Hall'),
+  ]);
+}
+
+// ---------------------------------------------------------------- page 3: spells (like the original)
 
 pw.Widget _spellPage(Sheet s, _Fonts f) {
   final cantrips = s.chosenCantrips..sort((a, b) => a.name.compareTo(b.name));
@@ -511,51 +665,48 @@ pw.Widget _spellPage(Sheet s, _Fonts f) {
   for (final sp in spells) {
     groups.putIfAbsent(sp.level, () => []).add(sp);
   }
-  // Like the original sheet: cantrips and levels 1-9 over three columns.
+  // Same arrangement as the original: 0-2, 3-5, 6-9.
   const layout = [
     [0, 1, 2],
     [3, 4, 5],
     [6, 7, 8, 9],
   ];
-  final cols = [
-    for (final col in layout)
-      [for (final l in col) pw.Expanded(child: _spellBlock(s, f, l, groups[l] ?? [], col.length == 3 ? 16 : 11))],
-  ];
+  const linesFor = {0: 10, 1: 14, 2: 14, 3: 14, 4: 14, 5: 11, 6: 11, 7: 11, 8: 9, 9: 9};
+  pw.Widget headerStat(String label, String value) => pw.Expanded(
+        child: pw.Column(children: [
+          pw.Text(_t(value), style: pw.TextStyle(font: f.bold, fontSize: 15)),
+          pw.SizedBox(height: 2),
+          _label(f, label, size: 5.8, color: _ink),
+        ]),
+      );
   return pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
-    pw.Row(children: [
+    pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.end, children: [
+      pw.Expanded(flex: 4, child: _scrollTitle(f, s.charClass?.name ?? '', 'Spellcasting class')),
+      pw.SizedBox(width: 8),
       pw.Expanded(
-        flex: 3,
+        flex: 7,
         child: _box(
-          height: 46,
-          padding: const pw.EdgeInsets.fromLTRB(8, 6, 8, 4),
-          child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
-            pw.FittedBox(
-              fit: pw.BoxFit.scaleDown,
-              alignment: pw.Alignment.centerLeft,
-              child: pw.Text(_t(s.charClass?.name ?? ''), maxLines: 1, style: pw.TextStyle(font: f.bold, fontSize: 16, fontWeight: pw.FontWeight.bold)),
-            ),
-            _label(f, 'Spellcasting class'),
+          height: 56,
+          padding: const pw.EdgeInsets.fromLTRB(8, 10, 8, 6),
+          child: pw.Row(children: [
+            headerStat('Spellcasting ability', abilityNames[s.spellAbility] ?? ''),
+            headerStat('Spell save DC', '${s.spellSaveDc}'),
+            headerStat('Spell attack bonus', signed(s.spellAttack)),
           ]),
         ),
       ),
-      pw.SizedBox(width: 6),
-      _bigStat(f, 'Spellcasting ability', (s.spellAbility ?? '').toUpperCase()),
-      pw.SizedBox(width: 6),
-      _bigStat(f, 'Spell save DC', '${s.spellSaveDc}'),
-      pw.SizedBox(width: 6),
-      _bigStat(f, 'Spell attack bonus', signed(s.spellAttack)),
     ]),
-    pw.SizedBox(height: 4),
-    pw.Text(
-        _t('${s.spellListLabel}: ${s.spellsAllowed}   Cantrips: ${s.cantripsAllowed}'
-            '${s.pactMagic ? '   Pact Magic slots come back on a short rest.' : ''}'),
-        style: const pw.TextStyle(fontSize: 7, color: _grey)),
-    pw.SizedBox(height: 6),
+    pw.SizedBox(height: 10),
     pw.Expanded(
       child: pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
         for (var i = 0; i < 3; i++) ...[
-          if (i > 0) pw.SizedBox(width: 6),
-          pw.Expanded(child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: cols[i])),
+          if (i > 0) pw.SizedBox(width: 8),
+          pw.Expanded(
+            child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
+              for (final l in layout[i])
+                _spellBlock(s, f, l, groups[l] ?? [], linesFor[l]!),
+            ]),
+          ),
         ],
       ]),
     ),
@@ -566,36 +717,76 @@ pw.Widget _spellPage(Sheet s, _Fonts f) {
 pw.Widget _spellBlock(Sheet s, _Fonts f, int level, List<Spell> list, int lines) {
   final slots = level == 0 ? 0 : (level <= s.spellSlots.length ? s.spellSlots[level - 1] : 0);
   final rem = lines - list.length;
-  final blankLines = rem < 1 ? 1 : rem;
-  return pw.Container(
-    margin: const pw.EdgeInsets.only(bottom: 6),
-    child: _titled(
-      f,
-      level == 0 ? 'Cantrips' : 'Spell level $level',
-      pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
-        if (level > 0)
-          pw.Row(children: [
-            _label(f, 'Slots', color: _ink),
-            pw.SizedBox(width: 4),
-            if (slots > 0) ...[for (var i = 0; i < slots; i++) _dot(false, size: 7)] else pw.Text('-', style: const pw.TextStyle(fontSize: 7)),
+  final blank = rem < 0 ? 0 : rem;
+  pw.Widget slotBox(String label, String value) => pw.Expanded(
+        child: pw.Column(children: [
+          pw.CustomPaint(
+            painter: (g, size) => notchedBox(g, size, r: 3, width: 0.6),
+            child: pw.Container(
+              height: 16,
+              alignment: pw.Alignment.center,
+              child: pw.Text(value, style: pw.TextStyle(font: f.bold, fontSize: 8)),
+            ),
+          ),
+          pw.SizedBox(height: 1),
+          _label(f, label, size: 4.8, color: _ink),
+        ]),
+      );
+  pw.Widget row(Spell? sp) => pw.Container(
+        height: 12.5,
+        decoration: const pw.BoxDecoration(border: pw.Border(bottom: pw.BorderSide(color: PdfColors.grey500, width: 0.4))),
+        child: pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.end, children: [
+          if (level > 0) pw.Padding(padding: const pw.EdgeInsets.only(bottom: 2), child: _dot(sp != null, size: 5)),
+          pw.Expanded(
+            child: pw.Padding(
+              padding: const pw.EdgeInsets.only(bottom: 1.5),
+              child: pw.Text(sp == null ? '' : _t(sp.name), maxLines: 1, style: const pw.TextStyle(fontSize: 7.3)),
+            ),
+          ),
+          if (sp != null && (sp.concentration || sp.ritual))
+            pw.Padding(
+              padding: const pw.EdgeInsets.only(bottom: 2),
+              child: pw.Text([if (sp.concentration) 'C', if (sp.ritual) 'R'].join(' '),
+                  style: const pw.TextStyle(fontSize: 5.5, color: _grey)),
+            ),
+        ]),
+      );
+  return pw.Padding(
+    padding: const pw.EdgeInsets.only(bottom: 7),
+    child: pw.CustomPaint(
+      painter: (g, size) => notchedBox(g, size),
+      child: pw.Padding(
+        padding: const pw.EdgeInsets.fromLTRB(6, 5, 6, 5),
+        child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
+          pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+            pw.CustomPaint(
+              painter: (g, size) => notchedBox(g, size, r: 4),
+              child: pw.Container(
+                width: 22,
+                height: 22,
+                alignment: pw.Alignment.center,
+                child: pw.Text('$level', style: pw.TextStyle(font: f.bold, fontSize: 12)),
+              ),
+            ),
+            pw.SizedBox(width: 5),
+            if (level == 0)
+              pw.Expanded(
+                child: pw.Padding(
+                  padding: const pw.EdgeInsets.only(top: 7),
+                  child: pw.Text('CANTRIPS', style: pw.TextStyle(font: f.bold, fontSize: 8, letterSpacing: 1)),
+                ),
+              )
+            else ...[
+              slotBox('Slots total', slots > 0 ? '$slots' : ''),
+              pw.SizedBox(width: 4),
+              slotBox('Slots expended', ''),
+            ],
           ]),
-        for (final sp in list.take(lines))
-          pw.Container(
-            padding: const pw.EdgeInsets.symmetric(vertical: 1.4),
-            decoration: const pw.BoxDecoration(border: pw.Border(bottom: pw.BorderSide(color: PdfColors.grey400, width: 0.4))),
-            child: pw.Row(children: [
-              if (level > 0) _dot(true, size: 5),
-              pw.Expanded(child: pw.Text(_t(sp.name), style: const pw.TextStyle(fontSize: 7.5))),
-              pw.Text(_t([if (sp.concentration) 'C', if (sp.ritual) 'R'].join(' ')), style: const pw.TextStyle(fontSize: 6, color: _grey)),
-            ]),
-          ),
-        for (var i = 0; i < blankLines; i++)
-          pw.Container(
-            height: 11,
-            decoration: const pw.BoxDecoration(border: pw.Border(bottom: pw.BorderSide(color: PdfColors.grey400, width: 0.4))),
-          ),
-      ]),
-      fill: true,
+          pw.SizedBox(height: 3),
+          for (final sp in list.take(lines)) row(sp),
+          for (var i = 0; i < blank; i++) row(null),
+        ]),
+      ),
     ),
   );
 }
@@ -619,7 +810,7 @@ List<pw.Widget> _detailPages(Sheet s, _Fonts f) {
         ],
       ];
   return [
-    pw.Text(_t('${c.name} - details'), style: pw.TextStyle(font: f.bold, fontSize: 16, fontWeight: pw.FontWeight.bold)),
+    pw.Text(_t('${c.name} - rules reference'), style: pw.TextStyle(font: f.bold, fontSize: 16, fontWeight: pw.FontWeight.bold)),
     h('${s.charClass?.name ?? 'Class'} features'),
     ...entries(s.classFeatures.where((t) => !t.name.startsWith('Ability Score Improvement')).toList(), level: true),
     h('${s.species?.name ?? 'Species'} traits'),
@@ -639,11 +830,5 @@ List<pw.Widget> _detailPages(Sheet s, _Fonts f) {
         pw.SizedBox(height: 4),
       ],
     ],
-    h('Notes & backstory'),
-    if (c.notes.trim().isEmpty)
-      for (var i = 0; i < 10; i++)
-        pw.Container(height: 16, decoration: const pw.BoxDecoration(border: pw.Border(bottom: pw.BorderSide(color: PdfColors.grey400, width: 0.5))))
-    else
-      for (final para in _t(c.notes).split('\n')) pw.Paragraph(text: para.isEmpty ? ' ' : para, style: const pw.TextStyle(fontSize: 8.5)),
   ];
 }
