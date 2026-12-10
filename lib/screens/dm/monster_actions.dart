@@ -22,6 +22,9 @@ class MonsterActions extends StatelessWidget {
   /// Called when uses change so the caller can save.
   final VoidCallback? onChanged;
 
+  /// In a fight: an attack picks its target and lands on its own (roll, hit or miss, damage).
+  final void Function(MonsterAction a)? onAttack;
+
   const MonsterActions({
     super.key,
     required this.monster,
@@ -29,6 +32,7 @@ class MonsterActions extends StatelessWidget {
     this.combatant,
     this.onRolled,
     this.onChanged,
+    this.onAttack,
   });
 
   Future<void> _roll(BuildContext context, String label, String expr, {bool attack = false}) async {
@@ -86,10 +90,14 @@ class MonsterActions extends StatelessWidget {
         if (a.toHit != null)
           ActionChip(
             avatar: const Icon(Icons.casino, size: 14),
-            label: Text('Hit ${signed(a.toHit!)}'),
+            label: Text(onAttack != null ? 'Attack ${signed(a.toHit!)}' : 'Hit ${signed(a.toHit!)}'),
             onPressed: () {
               if (!legendary && !_use(context, a)) return;
-              _roll(context, '${a.name} attack', '1d20${signed(a.toHit!)}', attack: true);
+              if (onAttack != null) {
+                onAttack!(a);
+              } else {
+                _roll(context, '${a.name} attack', '1d20${signed(a.toHit!)}', attack: true);
+              }
             },
           ),
         for (final d in a.damage)

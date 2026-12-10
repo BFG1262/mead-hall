@@ -389,9 +389,12 @@ for e in ENCOUNTERS:
 PAGES = []
 
 
-def page(pid, kind, title, body, links=()):
-    PAGES.append({'id': pid, 'kind': kind, 'title': title, 'body': body.strip('\n'),
-                  'status': 'open', 'links': list(links), 'created': CREATED})
+def page(pid, kind, title, body, links=(), fields=None):
+    p = {'id': pid, 'kind': kind, 'title': title, 'body': body.strip('\n'),
+         'status': 'open', 'links': list(links), 'created': CREATED}
+    if fields:
+        p['fields'] = fields
+    PAGES.append(p)
 
 
 page('sa-start', 'adventure', '0. START HERE: how to run this adventure', '''
@@ -418,7 +421,7 @@ About two evenings of 3 to 4 hours, or one long day. Pages 1 to 5 make a good fi
 - Read pages 1 to 9 in this Journal, in order. You do not need to remember them. You just need to know roughly what happens.
 - Look at the ENCOUNTERS tab. The four fights are already set up there, with the right monsters and their own battle map.
 - Give each player one of the four heroes: Torvald (fighter), Sister Mirela (cleric, the healer), Pip (rogue) and Ithrael (wizard). Every hero has a short backstory and "how to play" note in their sheet notes. A brand-new player is happiest with Torvald.
-- If your players use their own PCs, they open Mead Hall, go to Characters and press ADD THE STARTER HEROES, then pick their hero. If everyone shares your PC, the heroes are already here.
+- If your players use their own PCs, they open Mead Hall, press JOIN A GAME on the Characters screen, and pick their hero from your list once you are hosting. Nothing to set up on their side. If everyone shares your PC, the heroes are already here.
 - Optional: on the Characters screen use the menu on each hero to print their sheet.
 
 ## At the table: setting up (5 minutes)
@@ -446,8 +449,10 @@ TIP: When you don't know what an NPC would say, make them say what a normal, sca
 - The app puts the heroes and monsters into the INITIATIVE tab, rolls the monsters' initiative, opens the right battle map and puts everyone on it.
 - Ask the players to roll initiative and tell you the number. Click their number in the list and type it in.
 - Press START COMBAT. The app shows whose turn it is, here, on the players' screens and on the TV.
-- On a hero's turn: they say what they do and roll. If they hit a monster, press DAMAGE on that monster and type the number.
-- On a monster's turn: its attacks open up under its name in the list (click the little arrow if they don't). Press an attack and the app rolls it for you. Compare the attack total to the hero's AC (Armour Class). Equal or higher hits. Tell the player how much damage they take.
+- On a hero's turn: players on their own PCs pick their target at the top of their Combat tab. When they roll to hit, the app checks it against the monster's AC and tells them HIT or MISS, and their damage comes off the monster by itself. Players sharing your PC tell you their roll: press the minus button on the monster and type the damage.
+- On a monster's turn: its attacks open up under its name in the list (click the little arrow if they don't). Press the attack (it says Attack +5 or similar), pick who it attacks, and the app does the rest: it rolls, checks the hero's AC, and takes the damage off the hero. The hero's player sees it on their screen, and the TV shows what happened.
+- Made a mistake? Every hit pops up with an UNDO button, and the Recent hits panel on the INITIATIVE tab lets you UNDO or EDIT the last few.
+- Fireball and other area spells: put a spell area on the BATTLE tab, then press HIT THEM next to it. The app rolls the damage and everyone's saving throws.
 - Press NEXT TURN. Repeat.
 - When the monsters are all down (or run away or give up), press END COMBAT.
 
@@ -458,6 +463,14 @@ TIP: If the heroes are about to lose badly, you may quietly make a monster make 
 ## Treasure and experience
 
 Some pages have a button: ADD THIS TREASURE TO THE PARTY LOOT. Press it when the heroes find the treasure. Then, on the PARTY tab, the loot panel lets you hand items to heroes and split the gold and XP.
+
+## When the night is over
+
+Press END SESSION at the top of the DM screen. Tick who was there and write a line or two about what happened. The app saves a copy of everything, writes a session page in the Journal and starts the next session. Heroes whose players couldn't come go on a side quest and still get XP and treasure. Next time you open the campaign, a "Previously on..." recap pops up that you can read out or send to everyone.
+
+## Clocks and clues
+
+The NOTES tab has a clock for the spring tide (the aboleth escapes when it fills) and a list of the clues the heroes can find. Fill one box of the clock each morning and each evening. Tick clues as the heroes find them so you know what they still don't know.
 
 ## If the players go off the script
 
@@ -860,7 +873,12 @@ What she wants: her town safe. She has not slept properly in a month. Her nephew
 What she knows: the light went green three weeks ago; nine people gone; wreckers on the cliff road; Brother Calder locked her out of the lighthouse two weeks ago and hasn't been seen in town for a week.
 
 Reward: 500 gp per hero, when the light is fixed.
-''', ['sa-2', 'sa-loc-saltmere'])
+''', ['sa-2', 'sa-loc-saltmere'], fields={
+    'attitude': 'friendly',
+    'voice': 'Fast and plain. Apologises a lot. Squeezes your hand with both of hers.',
+    'knows': 'The light went green 3 weeks ago; 9 people gone; wreckers on the cliff road; Calder locked her out.',
+    'wants': 'Her town safe. Her nephew Jory back (he is one of the drowned).',
+})
 
 page('sa-npc-bram', 'npc', 'Bram Tully, innkeeper', '''
 Owner of the Gull and Anchor. Huge, bald, a fish-hook tattoo on his neck, a former sailor. Kind, superstitious, talks too much when he's scared.
@@ -870,7 +888,12 @@ How he talks: deep voice, sailor's sayings ("Calm seas, friend"), touches the ir
 What he knows: the gossip. Old Maren died falling down the lighthouse stairs five weeks ago. Her apprentice Tamsin vanished the same night. The light went green about a week later. Brother Calder said he'd keep the lamp. His cousin saw drowned men standing on the pier at midnight.
 
 He has plenty of lamp oil in his cellar if the heroes need some (page 7).
-''', ['sa-1'])
+''', ['sa-1'], fields={
+    'attitude': 'friendly',
+    'voice': 'Deep voice, sailor sayings ("Calm seas, friend"), touches the horseshoe over the bar for luck.',
+    'knows': 'Maren died 5 weeks ago, Tamsin vanished the same night, Calder took over the lamp, drowned men on the pier at midnight.',
+    'wants': 'Customers back, and for the dead to stop walking.',
+})
 
 page('sa-npc-pell', 'npc', 'Pell, the fisher girl', '''
 Twelve years old, skinny, freckled, wears her dead father's huge fishing coat. Brave, cheeky and fast. Knows every rock and tide pool along the coast.
@@ -880,7 +903,12 @@ How she talks: quick, a bit rude, says "ain't" a lot, grins at everyone.
 What she knows: she saw a man in grey robes carry someone down to the old sunken chapel at low tide three nights ago (Brother Calder carrying Tamsin). She knows the tides: the chapel can only be reached at low tide, in the afternoon.
 
 She will guide the heroes across the rocks but will not go into the chapel.
-''', ['sa-2', 'sa-6'])
+''', ['sa-2', 'sa-6'], fields={
+    'attitude': 'friendly',
+    'voice': 'Quick, cheeky, says "ain\'t" a lot, grins at everyone.',
+    'knows': 'Saw a grey-robed man carry someone to the sunken chapel at low tide. Knows the tides.',
+    'wants': 'To be believed. And maybe a copper or two.',
+})
 
 page('sa-npc-calder', 'npc', 'Brother Calder', '''
 The old priest of Saltmere's little temple, from the Order of the Lantern. Seventy, thin, gentle, with a bald head and a long white beard. He taught Sister Mirela to read when she was a child in Varrow.
@@ -892,7 +920,12 @@ In the fight (page 6) use the Priest stat block. He weeps while he fights.
 How to free him: knock him out instead of killing him, or Greater Restoration, or kill the aboleth.
 
 After the adventure he wants to stand trial for what he did.
-''', ['sa-6', 'sa-npc-ommuthra', 'sa-overview'])
+''', ['sa-6', 'sa-npc-ommuthra', 'sa-overview'], fields={
+    'attitude': 'hostile',
+    'voice': 'Gentle and kind, even while fighting. Weeps. "The Deep is kind. The Deep remembers."',
+    'knows': 'Everything: Maren, Tamsin, the green oil, the wreckers, the spring tide.',
+    'wants': 'To be stopped. The aboleth wants the opposite.',
+})
 
 page('sa-npc-maren', 'npc', 'Old Maren (a ghost)', '''
 The lighthouse keeper for fifty years. Died five weeks ago when Brother Calder pushed her down the lighthouse stairs. Her ghost sits on the stairs where she fell.
@@ -904,7 +937,12 @@ She is not evil. She calms down quickly if the heroes are kind, mention Tamsin o
 She tells the heroes how to relight the true Lantern: the Saint's Wick and blessed oil. She leaves them the potions of Water Breathing in her chest.
 
 She finds peace when Tamsin comes back to the lighthouse.
-''', ['sa-5', 'sa-npc-tamsin'])
+''', ['sa-5', 'sa-npc-tamsin'], fields={
+    'attitude': 'neutral',
+    'voice': 'Old, cracked and angry. Calls everyone "girl" or "boy".',
+    'knows': 'Calder pushed her. Tamsin is in the chapel. The lamp needs the Saint\'s Wick and blessed oil.',
+    'wants': 'Tamsin safe. Her light back.',
+})
 
 page('sa-npc-tamsin', 'npc', 'Tamsin, the keeper\'s apprentice', '''
 Twenty years old, red hair, strong arms from hauling oil up the lighthouse stairs every day. Brave and practical. Kidnapped by Brother Calder and chained in the sunken chapel for five weeks. She is weak and hungry when she is found but recovers fast.
@@ -920,7 +958,12 @@ Smuggler, wrecker and part-time sorceress. Forties, tall, a long sea-captain's c
 In the fight (page 4) use the Mage stat block. Her 3 wreckers are Veterans.
 
 She carries the lighthouse key and Calder's letter. If she lives, she is horrified by what she did.
-''', ['sa-4'])
+''', ['sa-4'], fields={
+    'attitude': 'hostile',
+    'voice': 'Bright and cheerful, which is creepy. "The Deep says go home."',
+    'knows': 'Only pieces once freed: a priest in grey gave them green charms.',
+    'wants': '(Under control) to keep everyone away from the lighthouse.',
+})
 
 page('sa-npc-ommuthra', 'npc', 'Ommuthra the aboleth', '''
 An aboleth: an ancient, huge, fish-like sea monster with three red eyes and four slimy tentacles. Aboleths remember everything that ever happened to them, and everything their ancestors knew. They think of everyone else as toys.
@@ -932,7 +975,12 @@ Its plan: at the spring tide (three days after the heroes arrive) the sea will b
 How it talks: inside your head, slow and deep and enormous. Calls the heroes "little lights". Loves to say "I remember".
 
 In the fight (page 8) use the Aboleth stat block.
-''', ['sa-8', 'sa-overview', 'sa-loc-grotto'])
+''', ['sa-8', 'sa-overview', 'sa-loc-grotto'], fields={
+    'attitude': 'hostile',
+    'voice': 'Inside your head, slow, deep and enormous. Calls the heroes "little lights". Loves to say "I remember".',
+    'knows': 'Everything that ever happened to it, for thousands of years.',
+    'wants': 'To reach the open sea at the spring tide with the town as its slaves.',
+})
 
 # Locations
 page('sa-loc-saltmere', 'location', 'Saltmere', '''
@@ -1034,6 +1082,16 @@ campaign = {
     'session': 1,
     'journal': PAGES,
     'tables': [],
+    'clocks': [{'id': 'sa-clock-tide', 'name': 'The spring tide (the aboleth escapes)', 'size': 6, 'filled': 0}],
+    'clues': [
+        {'id': 'sa-clue-1', 'text': 'The Lantern was built to keep "the deep things" asleep.', 'found': False},
+        {'id': 'sa-clue-2', 'text': 'A man in grey robes carried someone to the sunken chapel (Pell).', 'found': False},
+        {'id': 'sa-clue-3', 'text': 'The drowned wear green charms of hardened aboleth slime.', 'found': False},
+        {'id': 'sa-clue-4', 'text': 'Calder\'s letter: keep the road closed until the spring tide.', 'found': False},
+        {'id': 'sa-clue-5', 'text': 'Maren: Calder pushed her, and something old is "in" him.', 'found': False},
+        {'id': 'sa-clue-6', 'text': 'Relighting the lamp needs the Saint\'s Wick and blessed oil.', 'found': False},
+        {'id': 'sa-clue-7', 'text': 'A stair behind the chapel altar leads down to the grotto.', 'found': False},
+    ],
     'maps': [],
     'battleMaps': BATTLE_MAPS,
     'activeBattleId': None,

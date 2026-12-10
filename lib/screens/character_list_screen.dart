@@ -10,6 +10,7 @@ import '../starter.dart';
 import '../storage.dart';
 import '../theme.dart';
 import '../widgets/game.dart';
+import '../widgets/join_dialog.dart';
 import 'builder_screen.dart';
 import 'dashboard_screen.dart';
 import 'sheet_screen.dart';
@@ -61,6 +62,15 @@ class _CharacterListScreenState extends State<CharacterListScreen> {
       await Storage.delete(c);
       await _load();
     }
+  }
+
+  /// Joins a DM's game and picks a hero: one of yours or one of the DM's.
+  Future<void> _joinGame() async {
+    final res = await showJoinDialog(context);
+    if (res == null || !mounted) return;
+    await _load();
+    if (!mounted) return;
+    await _open(res.character);
   }
 
   /// The four level 10 heroes from the starter adventure, The Drowned Lantern.
@@ -138,6 +148,8 @@ class _CharacterListScreenState extends State<CharacterListScreen> {
     return GameScaffold(
       title: 'Your heroes',
       actions: [
+        FilledButton.icon(onPressed: _joinGame, icon: const Icon(Icons.wifi), label: const Text('JOIN A GAME')),
+        const SizedBox(width: 8),
         TextButton.icon(onPressed: _addStarters, icon: const Icon(Icons.groups), label: const Text('ADD THE STARTER HEROES')),
         TextButton.icon(onPressed: _import, icon: const Icon(Icons.file_open), label: const Text('IMPORT HERO')),
         const SizedBox(width: 8),

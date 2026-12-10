@@ -188,6 +188,12 @@ class JournalEntry {
   String status; // quests: open / done
   List<String> links;
   String created;
+
+  /// NPC cheat sheet: voice, knows, wants, attitude (friendly / neutral / hostile).
+  Map<String, String> fields;
+
+  /// Position of an adventure page in the running order (0 = sort by title).
+  int order;
   JournalEntry({
     String? id,
     this.kind = 'npc',
@@ -196,12 +202,24 @@ class JournalEntry {
     this.status = 'open',
     List<String>? links,
     String? created,
+    Map<String, String>? fields,
+    this.order = 0,
   })  : id = id ?? newId(),
         links = links ?? [],
+        fields = fields ?? {},
         created = created ?? DateTime.now().toIso8601String().substring(0, 10);
 
-  Map<String, dynamic> toJson() =>
-      {'id': id, 'kind': kind, 'title': title, 'body': body, 'status': status, 'links': links, 'created': created};
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'kind': kind,
+        'title': title,
+        'body': body,
+        'status': status,
+        'links': links,
+        'created': created,
+        if (fields.isNotEmpty) 'fields': fields,
+        if (order != 0) 'order': order,
+      };
   factory JournalEntry.fromJson(Map<String, dynamic> j) => JournalEntry(
         id: j['id'] as String?,
         kind: (j['kind'] as String?) ?? 'other',
@@ -210,6 +228,8 @@ class JournalEntry {
         status: (j['status'] as String?) ?? 'open',
         links: (j['links'] as List?)?.map((e) => e.toString()).toList(),
         created: j['created'] as String?,
+        fields: (j['fields'] as Map<String, dynamic>?)?.map((k, v) => MapEntry(k, v.toString())),
+        order: (j['order'] as num?)?.toInt() ?? 0,
       );
 }
 
@@ -290,6 +310,39 @@ class MapItem {
       );
 }
 
+/// A countdown or progress clock: "The spring tide", 6 segments, 2 filled.
+class StoryClock {
+  String id;
+  String name;
+  int size;
+  int filled;
+  StoryClock({String? id, this.name = 'Clock', this.size = 6, this.filled = 0}) : id = id ?? newId();
+  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'size': size, 'filled': filled};
+  factory StoryClock.fromJson(Map<String, dynamic> j) => StoryClock(
+        id: j['id'] as String?,
+        name: (j['name'] as String?) ?? 'Clock',
+        size: (j['size'] as num?)?.toInt() ?? 6,
+        filled: (j['filled'] as num?)?.toInt() ?? 0,
+      );
+
+  /// "The spring tide: 2 of 6" with boxes, for the TV and players.
+  String get display {
+    final left = size - filled < 0 ? 0 : size - filled;
+    return '$name: ${'#' * filled}${'-' * left} ($filled of $size)';
+  }
+}
+
+/// Something the players can find out. Ticked when they do.
+class Clue {
+  String id;
+  String text;
+  bool found;
+  Clue({String? id, this.text = '', this.found = false}) : id = id ?? newId();
+  Map<String, dynamic> toJson() => {'id': id, 'text': text, 'found': found};
+  factory Clue.fromJson(Map<String, dynamic> j) =>
+      Clue(id: j['id'] as String?, text: (j['text'] as String?) ?? '', found: (j['found'] as bool?) ?? false);
+}
+
 class Campaign {
   String name;
   String rules;
@@ -315,6 +368,24 @@ class Campaign {
   /// Treasure buttons in adventure pages already pressed ("pageId:line").
   List<String> claimed;
 
+  /// Every hero who has played in this campaign: id -> "Name, level 10 Dwarf Fighter".
+  Map<String, String> roster;
+
+  /// Heroes who were killed off: id -> how they died. Revive takes them out again.
+  Map<String, String> fallen;
+
+  /// Side quest rewards waiting for a hero whose player wasn't here: id -> {gold, xp, items, story}.
+  Map<String, Map<String, dynamic>> pending;
+
+  /// Heroes who have been at the table this session.
+  List<String> present;
+
+  /// When the last session was ended (for the "previously on" recap).
+  String? lastEnded;
+
+  List<StoryClock> clocks;
+  List<Clue> clues;
+
   Campaign({
     this.name = 'My campaign',
     this.rules = '2014',
@@ -335,8 +406,21 @@ class Campaign {
     List<String>? lootItems,
     this.lootXp = 0,
     List<String>? claimed,
+    Map<String, String>? roster,
+    Map<String, String>? fallen,
+    Map<String, Map<String, dynamic>>? pending,
+    List<String>? present,
+    this.lastEnded,
+    List<StoryClock>? clocks,
+    List<Clue>? clues,
   })  : partyIds = partyIds ?? [],
+        clocks = clocks ?? [],
+        clues = clues ?? [],
         claimed = claimed ?? [],
+        roster = roster ?? {},
+        fallen = fallen ?? {},
+        pending = pending ?? {},
+        present = present ?? [],
         combatants = combatants ?? [],
         encounters = encounters ?? [],
         log = log ?? [],
@@ -366,6 +450,13 @@ class Campaign {
         'lootItems': lootItems,
         'lootXp': lootXp,
         'claimed': claimed,
+        'roster': roster,
+        'fallen': fallen,
+        'pending': pending,
+        'present': present,
+        'lastEnded': lastEnded,
+        'clocks': clocks.map((e) => e.toJson()).toList(),
+        'clues': clues.map((e) => e.toJson()).toList(),
       };
 
   factory Campaign.fromJson(Map<String, dynamic> j) => Campaign(
@@ -390,6 +481,13 @@ class Campaign {
         lootItems: (j['lootItems'] as List?)?.map((e) => e.toString()).toList(),
         lootXp: (j['lootXp'] as num?)?.toInt() ?? 0,
         claimed: (j['claimed'] as List?)?.map((e) => e.toString()).toList(),
+        roster: (j['roster'] as Map<String, dynamic>?)?.map((k, v) => MapEntry(k, v.toString())),
+        fallen: (j['fallen'] as Map<String, dynamic>?)?.map((k, v) => MapEntry(k, v.toString())),
+        pending: (j['pending'] as Map<String, dynamic>?)?.map((k, v) => MapEntry(k, Map<String, dynamic>.from(v as Map))),
+        present: (j['present'] as List?)?.map((e) => e.toString()).toList(),
+        lastEnded: j['lastEnded'] as String?,
+        clocks: _list(j['clocks'], StoryClock.fromJson),
+        clues: _list(j['clues'], Clue.fromJson),
       );
 
   static List<T> _list<T>(dynamic v, T Function(Map<String, dynamic>) f) =>

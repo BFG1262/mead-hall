@@ -160,6 +160,11 @@ class _PlayerViewState extends State<_PlayerView> {
   BattleView? battle;
   String? battleImage;
 
+  // The live combat banner ("Goblin attacks Peter... HIT for 7").
+  String? feed;
+  int feedAt = 0;
+  DateTime feedUntil = DateTime(2000);
+
   @override
   void initState() {
     super.initState();
@@ -173,7 +178,29 @@ class _PlayerViewState extends State<_PlayerView> {
     super.dispose();
   }
 
+  void _checkFeed() {
+    try {
+      final f = File(widget.stateFile.replaceAll('player-view.json', 'player-feed.json'));
+      if (!f.existsSync()) return;
+      final j = jsonDecode(f.readAsStringSync()) as Map<String, dynamic>;
+      final at = (j['at'] as num?)?.toInt() ?? 0;
+      if (at == feedAt) {
+        if (feed != null && DateTime.now().isAfter(feedUntil)) setState(() => feed = null);
+        return;
+      }
+      final first = feedAt == 0;
+      feedAt = at;
+      // Don't replay an old line when the window opens.
+      if (first && DateTime.now().millisecondsSinceEpoch - at > 8000) return;
+      setState(() {
+        feed = j['text'] as String?;
+        feedUntil = DateTime.now().add(const Duration(seconds: 6));
+      });
+    } catch (_) {}
+  }
+
   void _check() {
+    _checkFeed();
     try {
       final f = File(widget.stateFile);
       if (!f.existsSync()) return;
@@ -197,6 +224,33 @@ class _PlayerViewState extends State<_PlayerView> {
 
   @override
   Widget build(BuildContext context) {
+    final f = feed;
+    return Stack(children: [
+      Positioned.fill(child: _body(context)),
+      if (f != null)
+        Positioned(
+          left: 40,
+          right: 40,
+          bottom: 30,
+          child: Material(
+            color: Colors.transparent,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.85),
+                border: Border.all(color: RK.red, width: 2),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text(f,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.w700)),
+            ),
+          ),
+        ),
+    ]);
+  }
+
+  Widget _body(BuildContext context) {
     final b = battle;
     if (b != null) {
       final active = b.active;

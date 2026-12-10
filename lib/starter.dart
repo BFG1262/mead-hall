@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/services.dart' show rootBundle;
 
@@ -31,23 +30,11 @@ class Starter {
     return added;
   }
 
-  /// Replaces the DM's campaign with the starter adventure and adds the
-  /// heroes. The old campaign is copied to campaign-backup-<date>.json first.
-  /// Returns the backup file's path, or null if there was nothing to back up.
-  static Future<String?> loadAdventure() async {
-    String? backup;
-    final dir = await Storage.base();
-    final current = File('${dir.path}${Platform.pathSeparator}campaign.json');
-    if (await current.exists()) {
-      final now = DateTime.now();
-      String two(int n) => n.toString().padLeft(2, '0');
-      final stamp = '${now.year}-${two(now.month)}-${two(now.day)}-${two(now.hour)}${two(now.minute)}${two(now.second)}';
-      backup = '${dir.path}${Platform.pathSeparator}campaign-backup-$stamp.json';
-      await current.copy(backup);
-    }
+  /// Adds the starter adventure as a new campaign (and opens it), plus the heroes.
+  /// Other campaigns are not touched.
+  static Future<void> loadAdventure() async {
     final data = await _load();
     await addHeroes();
-    await CampaignStorage.save(data['campaign'] as Map<String, dynamic>);
-    return backup;
+    await CampaignStorage.create(Map<String, dynamic>.from(data['campaign'] as Map));
   }
 }

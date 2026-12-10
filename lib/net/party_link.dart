@@ -96,6 +96,16 @@ class PartyHost {
 
   /// A player moved (or asked to move) their token on the battle map.
   void Function(String characterId, Map<String, dynamic> msg)? onPlayerMove;
+
+  /// The DM's heroes a player may pick when joining (the DM screen fills this in).
+  List<Character> Function()? lobbyHeroes;
+
+  /// A player joined, and a player left (with their hero as it was when they left).
+  void Function(Character c)? onPlayerJoined;
+  void Function(Character c)? onPlayerLeft;
+
+  /// Any other message from a player (attacks, spell areas...), with the sender's hero id.
+  void Function(String characterId, Map<String, dynamic> msg)? onPlayerMessage;
   int get port => _server?.port ?? 0;
   bool get running => _server != null;
 
@@ -162,14 +172,27 @@ class PartyHost {
       try {
         final msg = jsonDecode(data as String) as Map<String, dynamic>;
         switch (msg['type']) {
+          case 'lobby':
+            final taken = players.keys.toSet();
+            final heroes = [
+              for (final h in lobbyHeroes?.call() ?? <Character>[])
+                if (!taken.contains(h.id)) h.toJson(),
+            ];
+            _send(ws, {'type': 'lobby', 'session': sessionName, 'heroes': heroes});
           case 'hello':
           case 'update':
             final ch = Character.fromJson(msg['character'] as Map<String, dynamic>);
-            playerId = ch.id;
             final existing = players[ch.id];
+            if (existing != null && existing.socket != ws) {
+              // Someone else is already playing this hero.
+              _send(ws, {'type': 'taken', 'name': ch.name});
+              return;
+            }
+            playerId = ch.id;
             if (existing == null) {
               players[ch.id] = RemotePlayer(ws, ch);
               _send(ws, {'type': 'welcome', 'session': sessionName});
+              onPlayerJoined?.call(ch);
             } else {
               existing.character = ch;
             }
@@ -181,11 +204,14 @@ class PartyHost {
             onPlayerRoll?.call(r);
           case 'move':
             if (playerId != null) onPlayerMove?.call(playerId!, msg);
+          default:
+            if (playerId != null) onPlayerMessage?.call(playerId!, msg);
         }
       } catch (_) {}
     }, onDone: () {
       if (playerId != null && players[playerId]?.socket == ws) {
-        players.remove(playerId);
+        final p = players.remove(playerId)!;
+        onPlayerLeft?.call(p.character);
         _broadcastParty();
         _changed();
       }
@@ -224,6 +250,18 @@ class PartyHost {
     if (p == null) return;
     p.character.hpCurrent = hp;
     sendTo(characterId, {'type': 'setHp', 'hp': hp});
+    _broadcastParty();
+    _changed();
+  }
+
+  /// Takes a hero away from the player playing it. Their device is told why.
+  Future<void> kick(String characterId) async {
+    final p = players.remove(characterId);
+    if (p == null) return;
+    _send(p.socket, {'type': 'kicked'});
+    onPlayerLeft?.call(p.character);
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    await p.socket.close();
     _broadcastParty();
     _changed();
   }
@@ -309,7 +347,9 @@ class PartyClient {
 
   PartyClient._(this._ws, this.sessionName, this.address);
 
-  static Future<PartyClient> connect(String address, int port, Character c, {String name = 'Mead Hall'}) async {
+  /// Connects without picking a hero yet. Call [lobby] to see the DM's
+  /// heroes, then [joinAs].
+  static Future<PartyClient> open(String address, int port, {String name = 'Mead Hall'}) async {
     final ws = await WebSocket.connect('ws://$address:$port').timeout(const Duration(seconds: 6));
     final client = PartyClient._(ws, name, '$address:$port');
     ws.listen((data) {
@@ -318,20 +358,115 @@ class PartyClient {
         if (msg['type'] == 'party') {
           client.members.value =
               ((msg['members'] as List?) ?? []).map((e) => e as Map<String, dynamic>).toList();
+        } else if (msg['type'] == 'targets') {
+          client.targets.value =
+              ((msg['list'] as List?) ?? []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+          final t = client.target.value;
+          if (t != null && !client.targets.value.any((x) => x['id'] == t)) client.target.value = null;
+        } else if (msg['type'] == 'reply') {
+          client._replies.remove(msg['rid'])?.complete(msg);
+        } else if (msg['type'] == 'lobby') {
+          final c = client._lobby;
+          client._lobby = null;
+          c?.complete([
+            for (final h in (msg['heroes'] as List?) ?? []) Character.fromJson(h as Map<String, dynamic>),
+          ]);
         } else {
           client.events.add(msg);
         }
       } catch (_) {}
     }, onDone: () {
       client.connected = false;
+      client._lobby?.complete([]);
       client.events.add({'type': 'disconnected'});
       if (current.value == client) current.value = null;
     }, onError: (_) {});
-    client._send({'type': 'hello', 'character': c.toJson()});
-    current.value = client;
-    onLocalRoll = (r) => client.sendRoll(r);
     return client;
   }
+
+  Completer<List<Character>>? _lobby;
+
+  /// Creatures in the fight that this player can target, and the one they picked.
+  final targets = ValueNotifier<List<Map<String, dynamic>>>([]);
+  final target = ValueNotifier<String?>(null);
+
+  Map<String, dynamic>? get targetInfo {
+    for (final t in targets.value) {
+      if (t['id'] == target.value) return t;
+    }
+    return null;
+  }
+
+  final _replies = <int, Completer<Map<String, dynamic>>>{};
+  int _rid = 0;
+
+  /// Sends a message and waits for the DM's answer (null if the DM doesn't answer).
+  Future<Map<String, dynamic>?> request(Map<String, dynamic> msg) async {
+    final id = ++_rid;
+    final c = _replies[id] = Completer<Map<String, dynamic>>();
+    _send({...msg, 'rid': id});
+    try {
+      return await c.future.timeout(const Duration(seconds: 6));
+    } catch (_) {
+      _replies.remove(id);
+      return null;
+    }
+  }
+
+  /// Asks the DM whether an attack roll hits the picked target. Null: no target or no answer.
+  Future<bool?> attack(RollResult r, {required String label, bool crit = false}) async {
+    final t = target.value;
+    if (t == null) return null;
+    final rep = await request({
+      'type': 'attack',
+      'target': t,
+      'total': r.total,
+      'natural': r.natural ?? 0,
+      'crit': crit,
+      'label': label,
+    });
+    return rep?['hit'] as bool?;
+  }
+
+  /// Deals damage to the picked target. Returns false if there's no target.
+  bool damage(int amount, {String label = ''}) {
+    final t = target.value;
+    if (t == null || amount <= 0) return false;
+    _send({'type': 'damage', 'target': t, 'amount': amount, 'label': label});
+    return true;
+  }
+
+  /// The DM's heroes nobody is playing yet.
+  Future<List<Character>> lobby() {
+    final c = _lobby = Completer<List<Character>>();
+    _send({'type': 'lobby'});
+    return c.future.timeout(const Duration(seconds: 5), onTimeout: () => []);
+  }
+
+  /// Joins the game as [c]. Completes with false if someone else already plays that hero.
+  Future<bool> joinAs(Character c) async {
+    final answer = events.stream
+        .firstWhere((m) => m['type'] == 'welcome' || m['type'] == 'taken' || m['type'] == 'disconnected')
+        .timeout(const Duration(seconds: 5), onTimeout: () => {'type': 'welcome'});
+    _send({'type': 'hello', 'character': c.toJson()});
+    final m = await answer;
+    if (m['type'] != 'welcome') return false;
+    current.value = this;
+    onLocalRoll = (r) => sendRoll(r);
+    return true;
+  }
+
+  static Future<PartyClient> connect(String address, int port, Character c, {String name = 'Mead Hall'}) async {
+    final client = await open(address, port, name: name);
+    if (!await client.joinAs(c)) {
+      await client.leave();
+      throw StateError('taken');
+    }
+    return client;
+  }
+
+  /// Sends any message to the DM.
+  void send(Map<String, dynamic> msg) => _send(msg);
 
   void _send(Map<String, dynamic> msg) {
     if (!connected) return;
