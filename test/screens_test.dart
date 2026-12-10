@@ -15,6 +15,7 @@ import 'package:mead_hall/screens/content_screen.dart';
 import 'package:mead_hall/screens/dashboard_screen.dart';
 import 'package:mead_hall/screens/dm/dm_screen.dart';
 import 'package:mead_hall/screens/home_screen.dart';
+import 'package:mead_hall/screens/level_up_screen.dart';
 import 'package:mead_hall/sheet_pdf.dart';
 import 'package:mead_hall/storage.dart';
 import 'package:mead_hall/theme.dart';
@@ -91,6 +92,19 @@ void main() {
     final w = _wizard();
     await CampaignStorage.save({
       'name': 'Test',
+      'encounters': [
+        {'id': 'e1', 'name': 'Goblin ambush', 'notes': 'On the forest road', 'monsters': {'goblin-warrior': 4}},
+      ],
+      'journal': [
+        {'id': 'j1', 'kind': 'npc', 'title': 'Old Tom the ferryman', 'body': 'Knows the river.', 'links': ['j2']},
+        {'id': 'j2', 'kind': 'quest', 'title': 'Find the lost book', 'body': 'Elowen\'s quest.'},
+      ],
+      'log': [
+        {'session': 1, 'round': 0, 'kind': 'start', 'text': 'Combat started: Elowen, Goblin Warrior 1'},
+        {'session': 1, 'round': 1, 'kind': 'damage', 'text': 'Elowen hit Goblin Warrior 1 for 9', 'amount': 9, 'source': 'Elowen', 'target': 'Goblin Warrior 1'},
+        {'session': 1, 'round': 1, 'kind': 'down', 'text': 'Goblin Warrior 1 was defeated', 'source': 'monster', 'target': 'Goblin Warrior 1'},
+        {'session': 1, 'round': 2, 'kind': 'end', 'text': 'Combat ended after 2 rounds', 'amount': 2},
+      ],
       'rules': '2024',
       'partyIds': [w.id],
       'round': 2,
@@ -156,6 +170,18 @@ void main() {
   testWidgets('dashboard-spells', (t) => shot(t, DashboardScreen(character: _wizard()), 'dashboard-spells', tap: 'SPELLS'));
   testWidgets('dm-initiative', (t) => shot(t, const DmScreen(), 'dm-initiative', tap: 'INITIATIVE'));
   testWidgets('dm-monsters', (t) => shot(t, const DmScreen(), 'dm-monsters', tap: 'MONSTERS'));
+  testWidgets('dm-encounters', (t) => shot(t, const DmScreen(), 'dm-encounters', tap: 'ENCOUNTERS'));
+  testWidgets('dm-log', (t) => shot(t, const DmScreen(), 'dm-log', tap: 'LOG'));
+  testWidgets('dm-journal', (t) => shot(t, const DmScreen(), 'dm-journal', tap: 'JOURNAL'));
+  testWidgets('dm-tables', (t) => shot(t, const DmScreen(), 'dm-tables', tap: 'TABLES', tap2: 'ROLL'));
+  testWidgets('dm-maps', (t) => shot(t, const DmScreen(), 'dm-maps', tap: 'MAPS'));
+  testWidgets('level-up', (t) => shot(t, LevelUpScreen(character: _wizard()..levelsPending = 1), 'level-up'));
+  testWidgets('dashboard-companions', (t) {
+    final c = _wizard()
+      ..companions = [Companion(name: 'Hoot', monsterId: 'owl', hp: 1, maxHp: 1, ac: 11)]
+      ..effects = [PlayerEffect('Mage Armor', 600)];
+    return shot(t, DashboardScreen(character: c), 'dashboard-companions');
+  });
   testWidgets('content', (t) => shot(t, const ContentScreen(), 'content'));
   testWidgets('builder-multiclass', (t) {
     final c = Character(

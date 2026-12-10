@@ -128,10 +128,19 @@ def species_2024():
             st = [{'name': traits[t['index']]['name'], 'text': text(traits[t['index']]),
                    'level': t.get('level', 1)}
                   for t in s.get('traits', []) if t['index'] in traits]
+            spells = []
+            for t in st:
+                m = re.search(r'You (?:know|learn) the (?:spell|cantrip) ([^.]+)\.', t['text'])
+                if m:
+                    spells.append({'name': m.group(1).strip(), 'level': t.get('level', 1), 'prepared': True})
             subl.append({'id': s['index'], 'name': s['name'], 'text': '', 'abilityBonus': {},
-                         'traits': st, 'skills': []})
+                         'traits': st, 'skills': [], 'spells': spells})
         human = sp['index'] == 'human'
-        size = sp.get('size') or ' or '.join(sp.get('size_options', []) or ['Medium'])
+        opts = sp.get('size_options')
+        if isinstance(opts, dict):
+            opts = [o if isinstance(o, str) else o.get('name', '') for o in (opts.get('from', {}).get('options') or [])]
+            opts = [o for o in opts if o] or ['Medium', 'Small']
+        size = sp.get('size') or ' or '.join(opts or ['Medium'])
         out.append({
             'id': sp['index'], 'name': sp['name'], 'speed': sp.get('speed', 30), 'size': size,
             'abilityBonus': {}, 'abilityChoice': None,
