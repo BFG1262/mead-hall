@@ -68,7 +68,7 @@ typedef _Map = PdfPoint Function(double along, double inward);
 void _leaf(PdfGraphics g, PdfPoint base, PdfPoint tip) {
   final dx = tip.x - base.x, dy = tip.y - base.y;
   // Perpendicular for the leaf's width.
-  final px = -dy * 0.35, py = dx * 0.35;
+  final px = -dy * 0.3, py = dx * 0.3;
   g
     ..moveTo(base.x, base.y)
     ..curveTo(base.x + dx * 0.3 + px, base.y + dy * 0.3 + py, base.x + dx * 0.8 + px * 0.6,
@@ -98,7 +98,7 @@ void _vine(PdfGraphics g, _Map at, double length, double amp, double period) {
   g
     ..setStrokeColor(_ink)
     ..setFillColor(_ink)
-    ..setLineWidth(0.6);
+    ..setLineWidth(0.45);
   final first = at(0, amp * sin(0));
   g.moveTo(first.x, first.y);
   for (var t = 1.0; t <= length; t += 1.5) {
@@ -110,11 +110,10 @@ void _vine(PdfGraphics g, _Map at, double length, double amp, double period) {
   for (var t = period / 4; t < length - period / 4; t += period / 2) {
     final side = n.isEven ? 1.0 : -1.0;
     final o = amp * sin(2 * pi * t / period);
-    if (n % 6 == 5) {
-      _curl(g, at(t + 2, o - side * 3), 2.6, 0, n.isEven ? 1 : -1);
+    if (n % 4 == 3) {
+      _curl(g, at(t + 3, o + side * 2.2), 2.2, 0, n.isEven ? 1 : -1);
     } else {
-      _leaf(g, at(t, o), at(t + 5, o + side * 4.5));
-      _leaf(g, at(t, o), at(t - 4, o + side * 3.2));
+      _leaf(g, at(t, o), at(t + 5.5, o + side * 3.2));
     }
     n++;
   }
@@ -149,7 +148,7 @@ void pageFrame(PdfGraphics g, PdfPoint size) {
     ..drawRect(inner, inner, w - 2 * inner, h - 2 * inner)
     ..strokePath();
   const gap = 16.0; // leave room for the corner rosettes
-  const amp = 3.0, period = 26.0;
+  const amp = 2.6, period = 42.0;
   // Top, bottom, left, right.
   _vine(g, (t, o) => PdfPoint(mid + gap + t, h - mid + o), w - 2 * (mid + gap), amp, period);
   _vine(g, (t, o) => PdfPoint(mid + gap + t, mid + o), w - 2 * (mid + gap), amp, period);
