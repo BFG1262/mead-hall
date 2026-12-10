@@ -258,12 +258,14 @@ void main() {
     // Attack from the tracker: pick who the monster attacks.
     await t.tap(find.text('INITIATIVE').first);
     await t.pump(const Duration(milliseconds: 600));
+    await t.pump(const Duration(milliseconds: 600));
     final atk = find.textContaining('Attack +');
     if (atk.evaluate().isNotEmpty) {
       await t.ensureVisible(atk.first);
       await t.pump(const Duration(milliseconds: 200));
       await t.tap(atk.first);
       await t.pump(const Duration(milliseconds: 600));
+    await t.pump(const Duration(milliseconds: 600));
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/live-pick-target.png'));
       await t.tap(find.text('CANCEL').last);
       await t.pump(const Duration(milliseconds: 400));
@@ -272,19 +274,24 @@ void main() {
     await t.tap(find.text('JOURNAL').first);
     await t.pump(const Duration(milliseconds: 600));
     await t.pump(const Duration(milliseconds: 600));
+    await t.pump(const Duration(milliseconds: 600));
+    await t.pump(const Duration(milliseconds: 600));
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/story-journal-again.png'));
     final edit = find.text('EDIT');
     if (edit.evaluate().isNotEmpty) {
       await t.tap(edit.first);
       await t.pump(const Duration(milliseconds: 600));
+    await t.pump(const Duration(milliseconds: 600));
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/story-editor.png'));
     }
     // Clocks and clues.
     await t.tap(find.text('NOTES').first);
     await t.pump(const Duration(milliseconds: 600));
+    await t.pump(const Duration(milliseconds: 600));
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/story-clocks.png'));
     // Ending the session.
     await t.tap(find.text('END SESSION').first);
+    await t.pump(const Duration(milliseconds: 600));
     await t.pump(const Duration(milliseconds: 600));
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/end-session.png'));
   });
