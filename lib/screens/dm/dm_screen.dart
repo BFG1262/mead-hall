@@ -567,7 +567,7 @@ class _DmScreenState extends State<DmScreen> with SingleTickerProviderStateMixin
                   ChoiceChip(label: Text(l), selected: rounds == r, onSelected: (_) => setD(() => rounds = r)),
               ]),
               const SizedBox(height: 6),
-              const Text('It counts down at the start of the creature's turn.', style: TextStyle(color: RK.grey, fontSize: 12)),
+              const Text('It counts down at the start of each of its turns.', style: TextStyle(color: RK.grey, fontSize: 12)),
             ]),
           ),
           actions: [
