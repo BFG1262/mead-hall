@@ -15,6 +15,11 @@ import '../widgets/join_dialog.dart';
 import '../widgets/roll_dialog.dart';
 import '../widgets/roll_log.dart';
 import '../widgets/spell_card.dart';
+import 'dart:convert' show base64Decode;
+import 'dart:typed_data';
+
+import '../battle/battle.dart';
+import 'battle_screen.dart';
 import 'dm/campaign.dart' show durationRounds, levelXp;
 import 'dm/loot_panel.dart' show applyLoot;
 import 'level_up_screen.dart';
@@ -41,6 +46,26 @@ class _DashboardScreenState extends State<DashboardScreen> {
   bool moved = false;
   final sharedMap = ValueNotifier<Map<String, dynamic>?>(null);
   bool mapOpen = false;
+  final battleView = ValueNotifier<BattleView?>(null);
+  final battleImage = ValueNotifier<Uint8List?>(null);
+  bool battleOpen = false;
+
+  Future<void> _openBattle() async {
+    if (battleOpen || battleView.value == null) return;
+    battleOpen = true;
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => BattleScreen(
+          character: c,
+          view: battleView,
+          image: battleImage,
+          onMove: (id, x, y) => PartyClient.current.value?.sendMove(id, x, y),
+        ),
+      ),
+    );
+    battleOpen = false;
+  }
   int _invVersion = 0;
 
   bool get beginner => c.beginnerMode;
@@ -125,8 +150,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
         }
       case 'mapHide':
         sharedMap.value = null;
+      case 'battle':
+        final first = battleView.value == null;
+        battleView.value = BattleView.fromJson(msg['view'] as Map<String, dynamic>);
+        if (first) setState(() {});
+      case 'battleImage':
+        final img = msg['image'] as String?;
+        battleImage.value = img == null ? null : base64Decode(img);
+      case 'battleOff':
+        battleView.value = null;
+        setState(() {});
       case 'yourTurn':
         _newTurn();
+        if (battleView.value != null) _openBattle();
         _snack('It\'s your turn, ${c.name}!');
       case 'turnOf':
         if (msg['name'] != c.name) _snack('${msg['name']}\'s turn.');
@@ -524,6 +560,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     label: Text('IN ${cl.sessionName.toUpperCase()} · LEAVE'),
                   ),
           ),
+          if (battleView.value != null)
+            IconButton(tooltip: 'Battle map', icon: const Icon(Icons.grid_on), onPressed: _openBattle),
           IconButton(
             tooltip: 'Print character sheet',
             icon: const Icon(Icons.print),

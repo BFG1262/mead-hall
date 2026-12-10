@@ -5,6 +5,8 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
+import '../battle/battle.dart';
+import '../battle/battle_view.dart';
 import '../theme.dart';
 
 /// Draws fog of war over a map with the revealed areas cut out.
@@ -155,6 +157,8 @@ class _PlayerViewState extends State<_PlayerView> {
   String? text;
   bool fog = true;
   List<List<double>> reveals = [];
+  BattleView? battle;
+  String? battleImage;
 
   @override
   void initState() {
@@ -181,6 +185,8 @@ class _PlayerViewState extends State<_PlayerView> {
       setState(() {
         path = j['path'] as String?;
         text = j['text'] as String?;
+        battle = j['battle'] == null ? null : BattleView.fromJson(j['battle'] as Map<String, dynamic>);
+        battleImage = j['battleImage'] as String?;
         fog = (j['fog'] as bool?) ?? true;
         reveals = ((j['reveals'] as List?) ?? [])
             .map((r) => (r as List).map((e) => (e as num).toDouble()).toList())
@@ -191,6 +197,33 @@ class _PlayerViewState extends State<_PlayerView> {
 
   @override
   Widget build(BuildContext context) {
+    final b = battle;
+    if (b != null) {
+      final active = b.active;
+      return Scaffold(
+        backgroundColor: Colors.black,
+        body: Column(children: [
+          if (b.round > 0)
+            Container(
+              width: double.infinity,
+              color: RK.redDark,
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Text(
+                'Round ${b.round}${active != null ? '  ·  ${active.name}\'s turn  ·  ${((b.speed[active.id] ?? 30) - active.movedFt).clamp(0, 999)} ft of movement left' : ''}',
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.headlineSmall,
+              ),
+            ),
+          Expanded(
+            child: BattleMapView(
+              view: b,
+              role: 'tv',
+              image: battleImage == null ? null : FileImage(File(battleImage!)),
+            ),
+          ),
+        ]),
+      );
+    }
     return Scaffold(
       backgroundColor: Colors.black,
       body: path != null && path!.isNotEmpty

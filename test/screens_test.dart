@@ -105,6 +105,21 @@ void main() {
         {'session': 1, 'round': 1, 'kind': 'down', 'text': 'Goblin Warrior 1 was defeated', 'source': 'monster', 'target': 'Goblin Warrior 1'},
         {'session': 1, 'round': 2, 'kind': 'end', 'text': 'Combat ended after 2 rounds', 'amount': 2},
       ],
+      'battleMaps': [
+        {
+          'id': 'b1', 'name': 'Forest road', 'cols': 20, 'rows': 12,
+          'walls': ['8,3', '8,4', '8,5', '9,5'], 'difficult': ['4,6', '5,6', '4,7', '5,7'],
+          'tokens': [
+            {'id': 't1', 'name': 'Elowen', 'kind': 'pc', 'x': 2, 'y': 4, 'color': 0xFF1E88E5},
+            {'id': 't2', 'name': 'Goblin Warrior 1', 'kind': 'monster', 'x': 12, 'y': 4, 'color': 0xFFC62828},
+            {'id': 't3', 'name': 'Ogre', 'kind': 'monster', 'x': 14, 'y': 6, 'size': 2, 'color': 0xFFC62828},
+          ],
+          'templates': [
+            {'id': 'a1', 'shape': 'circle', 'x': 13.5, 'y': 5.5, 'sizeFt': 15, 'label': 'Fireball'},
+          ],
+        },
+      ],
+      'activeBattleId': 'b1',
       'rules': '2024',
       'partyIds': [w.id],
       'round': 2,
@@ -171,6 +186,7 @@ void main() {
   testWidgets('dm-initiative', (t) => shot(t, const DmScreen(), 'dm-initiative', tap: 'INITIATIVE'));
   testWidgets('dm-monsters', (t) => shot(t, const DmScreen(), 'dm-monsters', tap: 'MONSTERS'));
   testWidgets('dm-encounters', (t) => shot(t, const DmScreen(), 'dm-encounters', tap: 'ENCOUNTERS'));
+  testWidgets('dm-battle', (t) => shot(t, const DmScreen(), 'dm-battle', tap: 'BATTLE'));
   testWidgets('dm-log', (t) => shot(t, const DmScreen(), 'dm-log', tap: 'LOG'));
   testWidgets('dm-journal', (t) => shot(t, const DmScreen(), 'dm-journal', tap: 'JOURNAL'));
   testWidgets('dm-tables', (t) => shot(t, const DmScreen(), 'dm-tables', tap: 'TABLES', tap2: 'ROLL'));

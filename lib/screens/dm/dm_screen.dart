@@ -11,6 +11,12 @@ import '../../widgets/game.dart';
 import '../../widgets/roll_dialog.dart';
 import '../../widgets/roll_log.dart';
 import '../sheet_screen.dart';
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import '../../battle/battle.dart';
+import 'battle_tab.dart';
 import 'campaign.dart';
 import 'encounters_tab.dart';
 import 'journal_tab.dart';
@@ -30,7 +36,7 @@ class DmScreen extends StatefulWidget {
 }
 
 class _DmScreenState extends State<DmScreen> with SingleTickerProviderStateMixin {
-  late final TabController tabs = TabController(length: 9, vsync: this);
+  late final TabController tabs = TabController(length: 10, vsync: this);
 
   /// Monsters whose actions are open in the initiative list.
   final expanded = <String>{};
@@ -50,6 +56,7 @@ class _DmScreenState extends State<DmScreen> with SingleTickerProviderStateMixin
     _load();
     host?.changes.addListener(_hostChanged);
     host?.onPlayerRoll = _playerRolled;
+    host?.onPlayerMove = _playerMoved;
     localAddresses().then((a) {
       if (mounted) setState(() => addresses = a);
     });
@@ -62,8 +69,81 @@ class _DmScreenState extends State<DmScreen> with SingleTickerProviderStateMixin
     super.dispose();
   }
 
+  int _knownPlayers = 0;
+
   void _hostChanged() {
     if (mounted) setState(() {});
+    // Someone joined: send them the battle map picture too.
+    final n = host?.players.length ?? 0;
+    if (n > _knownPlayers) _sentImageFor = null;
+    _knownPlayers = n;
+    _broadcastBattle();
+  }
+
+  // ---------- Battle map ----------
+
+  String? _sentImageFor;
+  Timer? _battleTimer;
+
+  /// Sends the battle map to players over the Wi-Fi and to the TV window.
+  void _broadcastBattle() {
+    final camp = campaign;
+    if (camp == null) return;
+    final m = camp.activeBattle;
+    final h = host;
+    if (m == null) {
+      h?.sendToAll({'type': 'battleOff'});
+      return;
+    }
+    final view = buildBattleView(camp, m, content, party).forPlayers();
+    if (h != null) {
+      if (_sentImageFor != m.id) {
+        _sentImageFor = m.id;
+        String? img;
+        try {
+          if (m.imagePath != null) img = base64Encode(File(m.imagePath!).readAsBytesSync());
+        } catch (_) {}
+        h.sendToAll({'type': 'battleImage', 'id': m.id, 'image': img});
+      }
+      h.sendToAll({'type': 'battle', 'view': view.toJson()});
+    }
+    if (playerWindowMode == 'battle' && playerWindowOpen) writePlayerView(battle: view, battleImage: m.imagePath);
+  }
+
+  Future<void> _showBattleOnTv() async {
+    final camp = campaign!;
+    final m = camp.activeBattle;
+    if (m == null) return;
+    await writePlayerView(battle: buildBattleView(camp, m, content, party).forPlayers(), battleImage: m.imagePath);
+    await openPlayerWindow(context);
+  }
+
+  /// A player dragged their token on their own device.
+  void _playerMoved(String characterId, Map<String, dynamic> msg) {
+    final camp = campaign;
+    final m = camp?.activeBattle;
+    if (camp == null || m == null) return;
+    final t = m.tokenById(msg['token'] as String?);
+    final x = (msg['x'] as num?)?.toInt();
+    final y = (msg['y'] as num?)?.toInt();
+    if (t == null || x == null || y == null) return;
+    final v = buildBattleView(camp, m, content, party);
+    final owner = t.characterId ?? camp.combatants.where((c) => c.id == t.combatantId).firstOrNull?.characterId;
+    if (owner != characterId || v.activeTokenId != t.id) return;
+    final left = (v.speed[t.id] ?? 30) - t.movedFt;
+    final cost = m.reachable(t, left < 0 ? 0 : left)[cellKey(x, y)];
+    if (cost == null) return;
+    _update(() {
+      if (m.approveMoves) {
+        m.pending = {'token': t.id, 'x': x, 'y': y};
+      } else {
+        t.movedFt += cost;
+        t.x = x;
+        t.y = y;
+      }
+    });
+    if (m.approveMoves) _snack('${t.name} wants to move. Accept it on the Battle tab.');
+    _broadcastBattle();
   }
 
   Future<void> _startHost() async {
@@ -76,6 +156,7 @@ class _DmScreenState extends State<DmScreen> with SingleTickerProviderStateMixin
     }
     h.changes.addListener(_hostChanged);
     h.onPlayerRoll = _playerRolled;
+    h.onPlayerMove = _playerMoved;
     setState(() {});
     _snack('Hosting on port ${h.port}. Players can now join from their dashboard (Wi-Fi button).');
   }
@@ -184,6 +265,11 @@ class _DmScreenState extends State<DmScreen> with SingleTickerProviderStateMixin
   void _update(VoidCallback f) {
     setState(f);
     _save();
+    // HP, conditions and turns show on the battle map: send it shortly after changes.
+    if (campaign?.activeBattle != null) {
+      _battleTimer?.cancel();
+      _battleTimer = Timer(const Duration(milliseconds: 250), _broadcastBattle);
+    }
   }
 
   List<Character> get party => [
@@ -222,7 +308,7 @@ class _DmScreenState extends State<DmScreen> with SingleTickerProviderStateMixin
       return const GameScaffold(title: 'Dungeon Master', body: Center(child: CircularProgressIndicator()));
     }
     return DefaultTabController(
-      length: 9,
+      length: 10,
       child: GameScaffold(
         title: 'Dungeon Master',
         actions: [
@@ -255,6 +341,7 @@ class _DmScreenState extends State<DmScreen> with SingleTickerProviderStateMixin
           Tab(text: 'PARTY'),
           Tab(text: 'ENCOUNTERS'),
           Tab(text: 'INITIATIVE'),
+          Tab(text: 'BATTLE'),
           Tab(text: 'MONSTERS'),
           Tab(text: 'LOG'),
           Tab(text: 'JOURNAL'),
@@ -277,6 +364,14 @@ class _DmScreenState extends State<DmScreen> with SingleTickerProviderStateMixin
                   onShowMonster: _showMonster,
                 ),
                 _initiativeTab(),
+                BattleTab(
+                  camp: camp,
+                  content: content,
+                  party: party,
+                  update: _update,
+                  onBroadcast: _broadcastBattle,
+                  onShowOnTv: _showBattleOnTv,
+                ),
                 _monstersTab(),
                 LogTab(camp: camp, update: _update),
                 JournalTab(camp: camp, update: _update),
@@ -606,6 +701,12 @@ class _DmScreenState extends State<DmScreen> with SingleTickerProviderStateMixin
       notes.add('$e ended');
     }
     c.legendaryUsed = 0;
+    for (final b in camp.battleMaps) {
+      for (final t in b.tokens) {
+        if (t.combatantId == c.id || (c.characterId != null && t.characterId == c.characterId)) t.movedFt = 0;
+      }
+      b.pending = null;
+    }
     for (final name in c.used.keys.toList()) {
       final on = rechargeOn(name);
       if (on == null) continue;
@@ -652,6 +753,7 @@ class _DmScreenState extends State<DmScreen> with SingleTickerProviderStateMixin
     });
     final now = camp.combatants[camp.turn];
     host?.announceTurn(now.name, now.characterId);
+    _broadcastBattle();
   }
 
   Widget _initiativeTab() {

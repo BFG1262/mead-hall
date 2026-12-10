@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
+import '../../battle/battle.dart';
 import '../../net/party_link.dart';
 import '../../storage.dart';
 import '../../theme.dart';
@@ -14,8 +15,14 @@ import 'campaign.dart';
 Future<File> playerViewFile() async =>
     File('${(await Storage.base()).path}${Platform.pathSeparator}player-view.json');
 
+/// What the TV window is showing: 'map' (a picture) or 'battle'.
+String playerWindowMode = 'map';
+Process? _viewer;
+bool get playerWindowOpen => _viewer != null;
+
 /// Updates what the player-view window shows.
-Future<void> writePlayerView({MapItem? map, String? text, bool close = false}) async {
+Future<void> writePlayerView({MapItem? map, String? text, bool close = false, BattleView? battle, String? battleImage}) async {
+  playerWindowMode = battle != null ? 'battle' : 'map';
   final f = await playerViewFile();
   await f.writeAsString(jsonEncode({
     'path': map?.path,
@@ -23,7 +30,28 @@ Future<void> writePlayerView({MapItem? map, String? text, bool close = false}) a
     'reveals': map?.reveals ?? const [],
     'text': text,
     'close': close,
+    if (battle != null) 'battle': battle.toJson(),
+    if (battle != null) 'battleImage': battleImage,
   }));
+  if (close) _viewer = null;
+}
+
+/// Opens the players' window (for the TV or projector) if it isn't open yet.
+Future<void> openPlayerWindow(BuildContext context) async {
+  if (_viewer != null) return;
+  try {
+    _viewer = await Process.start(Platform.resolvedExecutable, ['--player-view', (await playerViewFile()).path],
+        mode: ProcessStartMode.detached);
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('The player view opened in its own window. Drag it to the TV or projector and maximise it '
+              '(Windows key + Shift + arrow moves it between screens).')));
+    }
+  } catch (e) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Couldn\'t open the player view: $e')));
+    }
+  }
 }
 
 /// Maps and pictures for the players, with fog of war.
@@ -41,7 +69,6 @@ class _MapsTabState extends State<MapsTab> {
 
   /// The map the second screen and players are seeing.
   static String? showingId;
-  static Process? viewer;
 
   Campaign get camp => widget.camp;
 
@@ -93,16 +120,7 @@ class _MapsTabState extends State<MapsTab> {
     showingId = m.id;
     setState(() {});
     await writePlayerView(map: m);
-    if (viewer == null) {
-      try {
-        viewer = await Process.start(Platform.resolvedExecutable, ['--player-view', (await playerViewFile()).path],
-            mode: ProcessStartMode.detached);
-        _snack('The player view opened in its own window. Drag it to the TV or second screen and maximise it '
-            '(Windows key + Shift + arrow moves it between screens).');
-      } catch (e) {
-        _snack('Couldn\'t open the player view: $e');
-      }
-    }
+    if (mounted) await openPlayerWindow(context);
     if (PartyHost.current != null) {
       final size = await File(m.path).length();
       if (size > 20 * 1024 * 1024) {
@@ -123,7 +141,6 @@ class _MapsTabState extends State<MapsTab> {
 
   Future<void> _closeViewer() async {
     await writePlayerView(close: true);
-    viewer = null;
     showingId = null;
     setState(() {});
   }
@@ -203,7 +220,7 @@ class _MapsTabState extends State<MapsTab> {
                       icon: const Icon(Icons.visibility),
                       label: const Text('REVEAL ALL'),
                     ),
-                    if (viewer != null)
+                    if (playerWindowOpen)
                       TextButton.icon(onPressed: _closeViewer, icon: const Icon(Icons.close), label: const Text('CLOSE PLAYER WINDOW')),
                     TextButton.icon(
                       onPressed: () {

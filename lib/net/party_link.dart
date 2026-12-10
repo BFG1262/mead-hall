@@ -93,6 +93,9 @@ class PartyHost {
 
   /// Called for every roll a player sends (the DM screen uses it to fill in initiative).
   void Function(RollResult roll)? onPlayerRoll;
+
+  /// A player moved (or asked to move) their token on the battle map.
+  void Function(String characterId, Map<String, dynamic> msg)? onPlayerMove;
   int get port => _server?.port ?? 0;
   bool get running => _server != null;
 
@@ -176,6 +179,8 @@ class PartyHost {
             final r = rollFromJson(msg['roll'] as Map<String, dynamic>);
             addRemoteRoll(r);
             onPlayerRoll?.call(r);
+          case 'move':
+            if (playerId != null) onPlayerMove?.call(playerId!, msg);
         }
       } catch (_) {}
     }, onDone: () {
@@ -338,6 +343,9 @@ class PartyClient {
   void sendUpdate(Character c) => _send({'type': 'update', 'character': c.toJson()});
 
   void sendRoll(RollResult r) => _send({'type': 'roll', 'roll': rollToJson(r)});
+
+  /// Moves (or asks to move) this player's token on the battle map.
+  void sendMove(String tokenId, int x, int y) => _send({'type': 'move', 'token': tokenId, 'x': x, 'y': y});
 
   Future<void> leave() async {
     connected = false;

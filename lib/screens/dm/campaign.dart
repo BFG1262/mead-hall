@@ -1,5 +1,7 @@
 import 'dart:math';
 
+import '../../battle/battle.dart';
+
 String newId() => '${DateTime.now().microsecondsSinceEpoch}-${Random().nextInt(99999)}';
 
 /// A condition or effect that runs out after a number of rounds.
@@ -297,6 +299,8 @@ class Campaign {
   List<JournalEntry> journal;
   List<RandomTable> tables;
   List<MapItem> maps;
+  List<BattleMap> battleMaps;
+  String? activeBattleId;
 
   /// Gold and items waiting to be handed out.
   int lootGold;
@@ -317,6 +321,8 @@ class Campaign {
     List<JournalEntry>? journal,
     List<RandomTable>? tables,
     List<MapItem>? maps,
+    List<BattleMap>? battleMaps,
+    this.activeBattleId,
     this.lootGold = 0,
     List<String>? lootItems,
     this.lootXp = 0,
@@ -327,6 +333,7 @@ class Campaign {
         journal = journal ?? [],
         tables = tables ?? [],
         maps = maps ?? [],
+        battleMaps = battleMaps ?? [],
         lootItems = lootItems ?? [];
 
   Map<String, dynamic> toJson() => {
@@ -343,6 +350,8 @@ class Campaign {
         'journal': journal.map((e) => e.toJson()).toList(),
         'tables': tables.map((e) => e.toJson()).toList(),
         'maps': maps.map((e) => e.toJson()).toList(),
+        'battleMaps': battleMaps.map((e) => e.toJson()).toList(),
+        'activeBattleId': activeBattleId,
         'lootGold': lootGold,
         'lootItems': lootItems,
         'lootXp': lootXp,
@@ -364,6 +373,8 @@ class Campaign {
         journal: _list(j['journal'], JournalEntry.fromJson),
         tables: _list(j['tables'], RandomTable.fromJson),
         maps: _list(j['maps'], MapItem.fromJson),
+        battleMaps: _list(j['battleMaps'], BattleMap.fromJson),
+        activeBattleId: j['activeBattleId'] as String?,
         lootGold: (j['lootGold'] as num?)?.toInt() ?? 0,
         lootItems: (j['lootItems'] as List?)?.map((e) => e.toString()).toList(),
         lootXp: (j['lootXp'] as num?)?.toInt() ?? 0,
@@ -376,6 +387,13 @@ class Campaign {
     log.add(LogEntry(
         session: session, round: round, kind: kind, text: text, amount: amount, source: source, target: target));
     if (log.length > 3000) log.removeRange(0, log.length - 3000);
+  }
+
+  BattleMap? get activeBattle {
+    for (final b in battleMaps) {
+      if (b.id == activeBattleId) return b;
+    }
+    return null;
   }
 
   JournalEntry? journalById(String id) {
