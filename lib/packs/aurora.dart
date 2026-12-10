@@ -70,8 +70,12 @@ String auroraText(XmlNode? node) {
   if (node == null) return '';
   final b = StringBuffer();
   void walk(XmlNode n) {
-    if (n is XmlText || n is XmlCDATA) {
-      b.write((n as XmlData).value.replaceAll(RegExp(r'\s+'), ' '));
+    if (n is XmlText) {
+      b.write(n.value.replaceAll(RegExp(r'\s+'), ' '));
+      return;
+    }
+    if (n is XmlCDATA) {
+      b.write(n.value.replaceAll(RegExp(r'\s+'), ' '));
       return;
     }
     if (n is XmlElement) {
