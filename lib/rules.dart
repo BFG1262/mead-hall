@@ -340,7 +340,9 @@ class Sheet {
     }
     if (c.shield) ac += 2;
     final style = fightingStyleName?.toLowerCase();
-    if (wearingArmor && style == 'defense') ac += 1;
+    // A second fighting style (Champion level 10) can be Defense too.
+    final extraDefense = chosenFeatures.any((f) => f.name.toLowerCase().endsWith(': defense'));
+    if (wearingArmor && (style == 'defense' || extraDefense)) ac += 1;
     return ac;
   }
 

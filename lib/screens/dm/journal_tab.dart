@@ -112,7 +112,7 @@ class _JournalTabState extends State<JournalTab> {
                   title: Text(x.title.isEmpty ? '(untitled)' : x.title,
                       style: TextStyle(
                           decoration: x.kind == 'quest' && x.status == 'done' ? TextDecoration.lineThrough : null)),
-                  subtitle: Text(x.body.split('\n').first, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  subtitle: Text(x.body.split('\n').first.replaceFirst(RegExp(r'^(##|>|-|TIP:)\s*'), ''), maxLines: 1, overflow: TextOverflow.ellipsis),
                   onTap: () => setState(() {
                     selectedId = x.id;
                     version++;

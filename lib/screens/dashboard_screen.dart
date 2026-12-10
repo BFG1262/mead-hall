@@ -916,9 +916,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 ? 'When you take the Attack action you can attack ${sh.attacksPerAction} times. Run a card for each attack.'
                 : 'Pick a weapon and follow the steps. Each card tells you exactly what to roll.'),
           if (sh.attacks.isEmpty) const Text('No weapons. Add some in Edit > Equipment.'),
-          for (final atk in sh.attacks)
+          for (final (i, atk) in sh.attacks.indexed)
             AttackCard(
-              key: ValueKey('${c.id}-${atk.weapon.id}-${c.raging}'),
+              key: ValueKey('${c.id}-$i-${atk.weapon.id}-${c.raging}'),
               attack: atk,
               beginner: beginner,
               realDice: realDice,

@@ -30,6 +30,7 @@ void main() {
       for (final id in [...c.cantrips, ...c.spells, ...c.spellbook]) {
         expect(s.content.spellById(id), isNotNull, reason: '${c.name}: $id');
       }
+      if (c.id == 'starter-torvald') expect(s.armorClass, 19, reason: 'plate 18 + Defense (second style)');
       // ignore: avoid_print
       print('${c.name}: ${s.classLabel} ${c.level}, HP ${s.maxHp}, AC ${s.armorClass}');
     }
