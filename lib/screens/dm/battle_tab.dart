@@ -128,6 +128,9 @@ class BattleTab extends StatefulWidget {
   /// Sends the map to the TV and players after a change.
   final VoidCallback onBroadcast;
   final Future<void> Function() onShowOnTv;
+
+  /// Hits everyone inside a spell area (rolls the damage and saves).
+  final Future<void> Function(AreaTemplate a, List<MapToken> caught)? onAreaDamage;
   const BattleTab({
     super.key,
     required this.camp,
@@ -136,6 +139,7 @@ class BattleTab extends StatefulWidget {
     required this.update,
     required this.onBroadcast,
     required this.onShowOnTv,
+    this.onAreaDamage,
   });
 
   @override
@@ -491,6 +495,11 @@ class _BattleTabState extends State<BattleTab> {
                     child: Text('${a.label.isEmpty ? a.shape : a.label}: '
                         '${m.caughtBy(a).isEmpty ? 'nobody' : m.caughtBy(a).map((t) => t.name).join(', ')}'),
                   ),
+                  if (widget.onAreaDamage != null && m.caughtBy(a).isNotEmpty)
+                    TextButton(
+                      onPressed: () => widget.onAreaDamage!(a, m.caughtBy(a)),
+                      child: const Text('HIT THEM'),
+                    ),
                   IconButton(onPressed: () => _change(() => m.templates.remove(a)), icon: const Icon(Icons.close, size: 18)),
                 ]),
             ]),

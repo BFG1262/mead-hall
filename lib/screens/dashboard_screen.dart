@@ -200,6 +200,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ),
         );
         if (go == true) await _roll(label, _d20(mod));
+      case 'feed':
+        final text = '${msg['text']}';
+        ScaffoldMessenger.of(context).hideCurrentSnackBar();
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(text, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+          duration: const Duration(seconds: 5),
+          behavior: SnackBarBehavior.floating,
+        ));
       case 'kicked':
         _snack('The DM took ${c.name} back. You are no longer in the game.');
         setState(() {});
@@ -207,6 +215,46 @@ class _DashboardScreenState extends State<DashboardScreen> {
         _snack('Lost the connection to the DM.');
         setState(() {});
     }
+  }
+
+  /// Who this player is attacking. Attacks and damage go straight to the DM.
+  Widget _targetPanel(PartyClient cl) {
+    return ValueListenableBuilder<List<Map<String, dynamic>>>(
+      valueListenable: cl.targets,
+      builder: (context, list, _) {
+        if (list.isEmpty) return const SizedBox.shrink();
+        final picked = cl.target.value;
+        return GamePanel(
+          title: 'Who are you attacking?',
+          highlight: picked == null,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            if (beginner)
+              _hint('Pick a target. Your attack rolls go to the DM, who tells you right away if you hit, '
+                  'and your damage lands on the target by itself.'),
+            Wrap(spacing: 6, runSpacing: 6, children: [
+              for (final t in list)
+                ChoiceChip(
+                  label: Text('${t['name']}${t['health'] == 'bloodied' ? ' (bloodied)' : t['health'] == 'down' ? ' (down)' : ''}'),
+                  selected: picked == t['id'],
+                  onSelected: (on) => setState(() => cl.target.value = on ? t['id'] as String : null),
+                ),
+            ]),
+            if (picked != null) ...[
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                icon: const Icon(Icons.bolt),
+                label: Text('DEAL DAMAGE TO ${(cl.targetInfo?['name'] ?? '').toString().toUpperCase()}'),
+                onPressed: () async {
+                  final v = await askNumber(context, 'Damage to ${cl.targetInfo?['name']} (a spell, a trap you set...)');
+                  if (v == null || v <= 0) return;
+                  if (cl.damage(v, label: 'damage')) _snack('Sent $v damage to ${cl.targetInfo?['name']}.');
+                },
+              ),
+            ],
+          ]),
+        );
+      },
+    );
   }
 
   Future<RollResult?> _roll(String label, String expr, {bool adv = true, String? help}) {
@@ -910,6 +958,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         ),
       if (sh.wildShapeLimits != null) WildShapePanel(c: c, sheet: sh, beginner: beginner, update: _update),
       EffectsPanel(c: c, update: _update),
+      if (client != null) _targetPanel(client!),
       GamePanel(
         title: 'Attacks',
         trailing: Text(sh.attacksPerAction > 1 ? '${sh.attacksPerAction} attacks per Action' : '',
@@ -930,6 +979,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
               critRange: sh.critRange,
               shield: c.shield,
               onAttack: () => setState(() => actionUsed = true),
+              askDm: client == null
+                  ? null
+                  : (r, crit) => client!.attack(r, label: atk.weapon.name, crit: crit),
+              onDamage: client?.target.value == null
+                  ? null
+                  : (r) => client!.damage(r.total, label: atk.weapon.name),
             ),
           if (sh.martialArtsDie != null)
             Card(

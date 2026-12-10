@@ -26,6 +26,7 @@ import 'loot_panel.dart';
 import 'maps_tab.dart';
 import 'monster_actions.dart';
 import 'monster_view.dart';
+import 'combat_live.dart';
 import 'session_tools.dart';
 import 'tables_tab.dart';
 
@@ -152,15 +153,286 @@ class _DmScreenState extends State<DmScreen> with SingleTickerProviderStateMixin
     _save();
   }
 
-  /// Placeholder for messages added by later features.
-  void _playerMessage(String characterId, Map<String, dynamic> msg) {}
+  // ---------- Live combat ----------
+
+  static int _clampHp(int v, int max) => v < 0 ? 0 : (v > max ? max : v);
+
+  /// Recent changes to hit points, newest first, for UNDO and EDIT.
+  final hits = <HitRecord>[];
+  String _lastTargets = '';
+
+  /// A line for everyone: players' screens and the TV.
+  void _feed(String text) {
+    host?.sendToAll({'type': 'feed', 'text': text});
+    writeFeed(text);
+  }
+
+  Combatant? _combatant(String? id) => campaign?.combatants.where((c) => c.id == id).firstOrNull;
+
+  /// The creatures players can pick as a target (not hidden on the battle map).
+  void _sendTargets() {
+    final h = host;
+    final camp = campaign;
+    if (h == null || camp == null || h.players.isEmpty) return;
+    final hidden = {for (final t in camp.activeBattle?.tokens ?? <MapToken>[]) if (t.hidden) t.combatantId};
+    final list = [
+      for (final c in camp.combatants)
+        if (c.kind != 'pc' && !hidden.contains(c.id))
+          {
+            'id': c.id,
+            'name': c.name,
+            'health': c.hp <= 0 ? 'down' : (c.hp * 2 <= c.maxHp ? 'bloodied' : 'unhurt'),
+          },
+    ];
+    final j = jsonEncode({'list': list, 'round': camp.round});
+    if (j == _lastTargets) return;
+    _lastTargets = j;
+    h.sendToAll({'type': 'targets', 'list': list, 'round': camp.round});
+  }
+
+  /// Applies damage (or healing) straight away. The DM can undo or correct it afterwards.
+  Future<HitRecord?> _hurt(Combatant c, int amount,
+      {String? from, String what = '', bool heal = false, String? feed, bool snack = true, bool sendFeed = true}) async {
+    final camp = campaign!;
+    if (amount <= 0) return null;
+    final before = c.hp;
+    final wasUp = c.hp > 0;
+    final text = heal
+        ? '${c.name} healed $amount${from != null ? ' by $from' : ''}'
+        : '${from ?? 'Something'} hit ${c.name}${what.isEmpty ? '' : ' with $what'} for $amount';
+    _update(() {
+      c.hp = heal ? _clampHp(c.hp + amount, c.maxHp) : _clampHp(c.hp - amount, 1 << 30);
+      camp.addLog(heal ? 'heal' : 'damage', '$text (${c.hp} HP left).', amount: amount, source: from, target: c.name);
+      if (!heal && wasUp && c.hp == 0) {
+        camp.addLog('down', '${c.name} ${c.kind == 'pc' ? 'went down' : 'was defeated'}${from != null ? ' by $from' : ''}.',
+            source: c.kind, target: c.name);
+      }
+    });
+    await _syncPc(c);
+    final rec = HitRecord(combatantId: c.id, targetName: c.name, before: before, amount: amount, text: text, heal: heal);
+    hits.insert(0, rec);
+    if (hits.length > 30) hits.removeLast();
+    if (sendFeed) {
+      final down = !heal && wasUp && c.hp == 0;
+      _feed('${feed ?? '$text.'}${down ? ' ${c.name} ${c.kind == 'pc' ? 'goes down!' : 'is down!'}' : ''}');
+    }
+    if (snack && mounted) {
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('$text. ${c.name} has ${c.hp} HP.'),
+        duration: const Duration(seconds: 6),
+        action: SnackBarAction(label: 'UNDO', onPressed: () => _undoHit(rec)),
+      ));
+    }
+    return rec;
+  }
+
+  Future<void> _undoHit(HitRecord h) async {
+    final c = _combatant(h.combatantId);
+    if (c == null || h.undone) return;
+    _update(() {
+      c.hp = h.before;
+      h.undone = true;
+      campaign!.addLog('note', 'Undone: ${h.text}.');
+    });
+    await _syncPc(c);
+    _feed('Correction: that ${h.heal ? 'healing' : 'hit'} on ${h.targetName} didn\'t happen.');
+  }
+
+  Future<void> _editHit(HitRecord h) async {
+    final c = _combatant(h.combatantId);
+    if (c == null || h.undone) return;
+    final v = await _askNumber('Correct ${h.heal ? 'healing' : 'damage'} for ${h.targetName}', initial: '${h.amount}');
+    if (v == null || v < 0) return;
+    _update(() {
+      c.hp = h.heal ? _clampHp(h.before + v, c.maxHp) : _clampHp(h.before - v, 1 << 30);
+      campaign!.addLog('note', 'Corrected: ${h.targetName} ${h.heal ? 'healed' : 'took'} $v instead of ${h.amount}.');
+      h.amount = v;
+    });
+    await _syncPc(c);
+    _feed('Correction: ${h.targetName} ${h.heal ? 'was healed for' : 'took'} $v instead.');
+  }
+
+  Widget _recentHits() {
+    final live = hits.where((h) => !h.undone).take(6).toList();
+    if (live.isEmpty) return const SizedBox.shrink();
+    return GamePanel(
+      title: 'Recent hits',
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('Everything is applied straight away. Made a mistake? Fix it here.',
+            style: TextStyle(color: RK.grey, fontSize: 12)),
+        for (final h in live)
+          Row(children: [
+            Expanded(child: Text('${h.text}.')),
+            TextButton(onPressed: () => _editHit(h), child: const Text('EDIT')),
+            TextButton(onPressed: () => _undoHit(h), child: const Text('UNDO')),
+          ]),
+      ]),
+    );
+  }
+
+  /// Who is this monster attacking?
+  Future<Combatant?> _pickTarget(Combatant attacker, String what) {
+    final camp = campaign!;
+    final map = camp.activeBattle;
+    MapToken? tokenOf(Combatant c) => map?.tokens.where((t) => t.combatantId == c.id).firstOrNull;
+    final me = tokenOf(attacker);
+    final options = [
+      ...camp.combatants.where((c) => c.id != attacker.id && c.kind == 'pc'),
+      ...camp.combatants.where((c) => c.id != attacker.id && c.kind != 'pc'),
+    ];
+    return showDialog<Combatant>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('${attacker.name}: $what. WHO AT?'),
+        content: SizedBox(
+          width: 420,
+          child: ListView(shrinkWrap: true, children: [
+            for (final c in options)
+              ListTile(
+                dense: true,
+                leading: Icon(c.kind == 'pc' ? Icons.shield : Icons.pest_control, color: c.kind == 'pc' ? null : RK.red),
+                title: Text(c.name),
+                subtitle: Text([
+                  'AC ${c.ac}',
+                  '${c.hp}/${c.maxHp} HP',
+                  if (me != null && tokenOf(c) != null)
+                    '${BattleMap.distanceFt(me.x, me.y, tokenOf(c)!.x, tokenOf(c)!.y)} ft away',
+                  if (c.hp <= 0) 'down',
+                ].join(' · ')),
+                onTap: () => Navigator.pop(ctx, c),
+              ),
+          ]),
+        ),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('CANCEL'))],
+      ),
+    );
+  }
+
+  /// A monster attacks: pick the target, roll to hit against its AC, roll and apply the damage.
+  Future<void> _monsterAttack(Combatant attacker, MonsterAction a) async {
+    final camp = campaign!;
+    final target = await _pickTarget(attacker, a.name);
+    if (target == null || !mounted) return;
+    final r = await showRollDialog(context,
+        label: '${attacker.name}: ${a.name} attack on ${target.name}',
+        expr: DiceExpr.parse('1d20${signed(a.toHit!)}'),
+        realDice: false,
+        allowAdvantage: true);
+    if (r == null) return;
+    final res = resolveAttack(total: r.total, natural: r.natural ?? 0, ac: target.ac);
+    if (!res.hit) {
+      _update(() => camp.addLog('attack', '${attacker.name} missed ${target.name} with ${a.name} (${r.total}).',
+          source: attacker.name, target: target.name));
+      _feed('${attacker.name} attacks ${target.name} with ${a.name}... MISS.');
+      _snack('${a.name}: ${r.total} against AC ${target.ac}. Miss.');
+      return;
+    }
+    if (res.crit) _update(() => camp.addLog('crit', '${attacker.name} scored a critical hit on ${target.name}.', source: attacker.name));
+    var total = 0;
+    final types = <String>[];
+    for (final d in a.damage) {
+      final parts = d.trim().split(' ');
+      var e = DiceExpr.parse(parts.first);
+      if (res.crit) e = e.doubled();
+      final dr = appRoll('${attacker.name}: ${a.name} damage', e);
+      logRoll(dr, share: false);
+      total += dr.total;
+      if (parts.length > 1) types.add(parts.skip(1).join(' '));
+    }
+    if (a.damage.isEmpty) {
+      _feed('${attacker.name} attacks ${target.name} with ${a.name}... HIT!');
+      _snack('${a.name} hits ${target.name}. Read its effect in the stat block.');
+      return;
+    }
+    await _hurt(target, total,
+        from: attacker.name,
+        what: a.name,
+        feed: '${attacker.name} attacks ${target.name} with ${a.name}... ${res.crit ? 'CRITICAL HIT' : 'HIT'} for $total'
+            '${types.isEmpty ? '' : ' ${types.join(' and ')}'} damage.');
+  }
+
+  /// Fireball and friends: everyone inside the template.
+  Future<void> _areaDamage(AreaTemplate a, List<MapToken> caught) async {
+    final cs = [for (final t in caught) _combatant(t.combatantId)].whereType<Combatant>().toList();
+    if (cs.isEmpty) {
+      _snack('Nobody in that area is in the initiative list.');
+      return;
+    }
+    final res = await showDialog<(List<AreaHit>, String)>(
+      context: context,
+      builder: (_) => AreaDamageDialog(label: a.label, caught: cs, content: content, party: party),
+    );
+    if (res == null) return;
+    final what = a.label.isEmpty ? 'the blast' : a.label;
+    for (final h in res.$1) {
+      await _hurt(h.target, h.damage, from: a.label.isEmpty ? null : a.label, what: res.$2, snack: false, sendFeed: false);
+    }
+    _feed('${what[0].toUpperCase()}${what.substring(1)} hits '
+        '${res.$1.map((h) => '${h.target.name} for ${h.damage}${h.saved ? ' (saved)' : ''}').join(', ')}.');
+    _snack('Done. Undo or fix any of it under Recent hits on the Initiative tab.');
+  }
+
+  /// Attacks and damage that players make on their own devices.
+  Future<void> _playerMessage(String characterId, Map<String, dynamic> msg) async {
+    final camp = campaign;
+    if (camp == null) return;
+    final who = host?.players[characterId]?.character.name ?? 'A player';
+    switch (msg['type']) {
+      case 'attack':
+        final t = _combatant(msg['target'] as String?);
+        final rid = msg['rid'];
+        if (t == null) {
+          host?.sendTo(characterId, {'type': 'reply', 'rid': rid, 'hit': null});
+          return;
+        }
+        final playerCrit = msg['crit'] == true;
+        final res = resolveAttack(
+            total: (msg['total'] as num?)?.toInt() ?? 0, natural: (msg['natural'] as num?)?.toInt() ?? 0, ac: t.ac);
+        final hit = playerCrit || res.hit;
+        final crit = playerCrit || res.crit;
+        host?.sendTo(characterId, {'type': 'reply', 'rid': rid, 'hit': hit, 'crit': crit, 'name': t.name});
+        final label = '${msg['label'] ?? 'an attack'}';
+        _update(() => camp.addLog('attack', '$who ${hit ? 'hit' : 'missed'} ${t.name} with $label (${msg['total']}).',
+            source: who, target: t.name));
+        _feed('$who attacks ${t.name} with $label... ${hit ? (crit ? 'CRITICAL HIT!' : 'HIT!') : 'MISS.'}');
+      case 'damage':
+        final t = _combatant(msg['target'] as String?);
+        final amount = (msg['amount'] as num?)?.toInt() ?? 0;
+        if (t == null || amount <= 0) return;
+        final label = '${msg['label'] ?? ''}';
+        await _hurt(t, amount, from: who, what: label, feed: '$who deals $amount damage to ${t.name}${label.isEmpty ? '' : ' ($label)'}.');
+    }
+  }
 
   void _hostChanged() {
     if (mounted) setState(() {});
     // Someone joined: send them the battle map picture too.
     final n = host?.players.length ?? 0;
-    if (n > _knownPlayers) _sentImageFor = null;
+    if (n > _knownPlayers) {
+      _sentImageFor = null;
+      _lastTargets = '';
+    }
     _knownPlayers = n;
+    // A player changed their own hit points: keep the tracker (and the TV) in step.
+    final camp = campaign;
+    var changed = false;
+    if (camp != null) {
+      for (final p in host?.players.values ?? <RemotePlayer>[]) {
+        final sh = Sheet(p.character);
+        for (final c in camp.combatants) {
+          if (c.characterId != p.character.id) continue;
+          if (c.hp != sh.hpCurrent || c.maxHp != sh.maxHp || c.ac != sh.armorClass) {
+            c.hp = sh.hpCurrent;
+            c.maxHp = sh.maxHp;
+            c.ac = sh.armorClass;
+            changed = true;
+          }
+        }
+      }
+    }
+    if (changed) _save();
+    _sendTargets();
     _broadcastBattle();
   }
 
@@ -587,6 +859,7 @@ class _DmScreenState extends State<DmScreen> with SingleTickerProviderStateMixin
   void _update(VoidCallback f) {
     setState(f);
     _save();
+    _sendTargets();
     // HP, conditions and turns show on the battle map: send it shortly after changes.
     if (campaign?.activeBattle != null) {
       _battleTimer?.cancel();
@@ -727,6 +1000,7 @@ class _DmScreenState extends State<DmScreen> with SingleTickerProviderStateMixin
                   update: _update,
                   onBroadcast: _broadcastBattle,
                   onShowOnTv: _showBattleOnTv,
+                  onAreaDamage: _areaDamage,
                 ),
                 _monstersTab(),
                 LogTab(camp: camp, update: _update),
@@ -1231,6 +1505,7 @@ class _DmScreenState extends State<DmScreen> with SingleTickerProviderStateMixin
         ),
         if (camp.combatants.isEmpty)
           const GamePanel(child: Text('No one in the encounter. Add the party, then add monsters from the Monsters tab.')),
+        _recentHits(),
         for (var i = 0; i < camp.combatants.length; i++) _combatantRow(i),
       ],
     );
@@ -1298,17 +1573,7 @@ class _DmScreenState extends State<DmScreen> with SingleTickerProviderStateMixin
             final res = await _askDamage(c);
             if (res == null || res.$1 <= 0) return;
             final (v, from) = res;
-            final wasUp = c.hp > 0;
-            _update(() {
-              c.hp = (c.hp - v) < 0 ? 0 : c.hp - v;
-              camp.addLog('damage', '${from != null ? '$from hit ${c.name}' : '${c.name} took damage'} for $v (${c.hp} HP left).',
-                  amount: v, source: from, target: c.name);
-              if (wasUp && c.hp == 0) {
-                camp.addLog('down', '${c.name} ${c.kind == 'pc' ? 'went down' : 'was defeated'}${from != null ? ' by $from' : ''}.',
-                    source: c.kind, target: c.name);
-              }
-            });
-            await _syncPc(c);
+            await _hurt(c, v, from: from, feed: from != null ? '$from hits ${c.name} for $v damage.' : '${c.name} takes $v damage.');
           },
         ),
         IconButton(
@@ -1316,13 +1581,7 @@ class _DmScreenState extends State<DmScreen> with SingleTickerProviderStateMixin
           icon: const Icon(Icons.add_circle_outline),
           onPressed: () async {
             final v = await _askNumber('Heal ${c.name}');
-            if (v != null && v > 0) {
-              _update(() {
-                c.hp = (c.hp + v) > c.maxHp ? c.maxHp : c.hp + v;
-                camp.addLog('heal', '${c.name} healed $v (${c.hp} HP).', amount: v, target: c.name);
-              });
-            }
-            await _syncPc(c);
+            if (v != null && v > 0) await _hurt(c, v, heal: true, feed: '${c.name} is healed for $v.');
           },
         ),
         PopupMenuButton<String>(
@@ -1366,6 +1625,7 @@ class _DmScreenState extends State<DmScreen> with SingleTickerProviderStateMixin
               monster: m,
               combatant: c,
               name: c.name,
+              onAttack: (a) => _monsterAttack(c, a),
               onChanged: () => _update(() {}),
               onRolled: (label, r) {
                 if (r.natural == 20) {

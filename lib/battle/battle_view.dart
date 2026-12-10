@@ -43,8 +43,63 @@ class BattleMapView extends StatefulWidget {
   State<BattleMapView> createState() => _BattleMapViewState();
 }
 
-class _BattleMapViewState extends State<BattleMapView> {
+class _BattleMapViewState extends State<BattleMapView> with SingleTickerProviderStateMixin {
   MapToken? dragging;
+
+  // Tokens that moved slide from where they were to where they are now.
+  late final AnimationController _glide =
+      AnimationController(vsync: this, duration: const Duration(milliseconds: 500))..addListener(() => setState(() {}));
+  final _from = <String, Offset>{};
+  final _to = <String, Offset>{};
+  var _last = <String, Offset>{};
+  String? _droppedId;
+
+  Map<String, Offset> _positions() => {for (final t in map.tokens) t.id: Offset(t.x.toDouble(), t.y.toDouble())};
+
+  /// Where a token is drawn right now (in squares), while it is sliding.
+  Offset? _drawnAt(String id) {
+    final f = _from[id], t = _to[id];
+    if (f == null || t == null || !_glide.isAnimating) return null;
+    return Offset.lerp(f, t, Curves.easeInOut.transform(_glide.value));
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _last = _positions();
+  }
+
+  @override
+  void didUpdateWidget(covariant BattleMapView old) {
+    super.didUpdateWidget(old);
+    final now = _positions();
+    var longest = 0.0;
+    final moving = <String>[];
+    for (final e in now.entries) {
+      final prev = _drawnAt(e.key) ?? _last[e.key];
+      if (prev == null || prev == e.value) continue;
+      // The token this screen just dropped is already where it belongs.
+      if (e.key == _droppedId) continue;
+      _from[e.key] = prev;
+      _to[e.key] = e.value;
+      moving.add(e.key);
+      longest = max(longest, (e.value - prev).distance);
+    }
+    _droppedId = null;
+    _last = now;
+    if (moving.isNotEmpty) {
+      _from.removeWhere((k, _) => !moving.contains(k));
+      _to.removeWhere((k, _) => !moving.contains(k));
+      _glide.duration = Duration(milliseconds: (150 * longest).clamp(250, 1200).round());
+      _glide.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _glide.dispose();
+    super.dispose();
+  }
   (int, int)? hover;
   (int, int)? rulerStart, rulerEnd;
   final painted = <String>{};
@@ -130,7 +185,10 @@ class _BattleMapViewState extends State<BattleMapView> {
                 final h = hover;
                 if (t != null && h != null) {
                   final ok = widget.role == 'dm' || range.containsKey(cellKey(h.$1, h.$2));
-                  if (ok) widget.onMoveToken!(t, h.$1, h.$2);
+                  if (ok) {
+                    _droppedId = t.id;
+                    widget.onMoveToken!(t, h.$1, h.$2);
+                  }
                 }
                 if (painted.isNotEmpty && widget.onPaint != null) widget.onPaint!(Set.of(painted));
                 setState(() {
@@ -158,6 +216,10 @@ class _BattleMapViewState extends State<BattleMapView> {
                     paintTool: widget.tool,
                     rulerStart: rulerStart,
                     rulerEnd: rulerEnd,
+                    sliding: {
+                      for (final id in _to.keys)
+                        if (_drawnAt(id) != null) id: _drawnAt(id)!,
+                    },
                     preview: widget.tool == 'template' && widget.previewTemplate != null && hover != null
                         ? (AreaTemplate.fromJson(widget.previewTemplate!.toJson())
                           ..x = widget.previewTemplate!.shape == 'circle' ? hover!.$1 + 0.5 : hover!.$1.toDouble() + 0.5
@@ -187,6 +249,9 @@ class _BattlePainter extends CustomPainter {
   final (int, int)? rulerStart, rulerEnd;
   final AreaTemplate? preview;
 
+  /// Tokens part-way through sliding to a new square (position in squares).
+  final Map<String, Offset> sliding;
+
   _BattlePainter({
     required this.view,
     required this.role,
@@ -200,6 +265,7 @@ class _BattlePainter extends CustomPainter {
     required this.rulerStart,
     required this.rulerEnd,
     required this.preview,
+    this.sliding = const {},
   });
 
   BattleMap get map => view.map;
@@ -311,7 +377,8 @@ class _BattlePainter extends CustomPainter {
     // Tokens.
     for (final t in map.tokens) {
       if (t == dragging) continue;
-      _token(canvas, t, sq(t.x, t.y, t.size));
+      final at = sliding[t.id];
+      _token(canvas, t, at == null ? sq(t.x, t.y, t.size) : Rect.fromLTWH(at.dx * cell, at.dy * cell, cell * t.size, cell * t.size));
     }
     if (dragging != null && hover != null) {
       final ok = role == 'dm' || range.containsKey(cellKey(hover!.$1, hover!.$2));

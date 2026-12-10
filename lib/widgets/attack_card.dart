@@ -14,6 +14,13 @@ class AttackCard extends StatefulWidget {
   final bool shield;
   final VoidCallback onAttack;
 
+  /// When playing over Wi-Fi with a target picked: asks the DM if the roll hits
+  /// (null means no answer, so the player says it themselves).
+  final Future<bool?> Function(RollResult r, bool crit)? askDm;
+
+  /// Sends the damage to the DM, who applies it to the target.
+  final void Function(RollResult r)? onDamage;
+
   const AttackCard({
     super.key,
     required this.attack,
@@ -23,6 +30,8 @@ class AttackCard extends StatefulWidget {
     required this.critRange,
     required this.shield,
     required this.onAttack,
+    this.askDm,
+    this.onDamage,
   });
 
   @override
@@ -38,6 +47,9 @@ class _AttackCardState extends State<AttackCard> {
   bool crit = false;
   bool missed = false;
   bool twoHanded = false;
+
+  /// Waiting for the DM to say if it hit.
+  bool waiting = false;
 
   Attack get atk => widget.attack;
 
@@ -79,6 +91,20 @@ class _AttackCardState extends State<AttackCard> {
         stage = _Stage.askHit;
       }
     });
+    final ask = widget.askDm;
+    if (ask == null || stage == _Stage.done) return;
+    setState(() => waiting = true);
+    final hit = await ask(r, crit);
+    if (!mounted) return;
+    setState(() {
+      waiting = false;
+      if (hit == true) {
+        stage = _Stage.rollDamage;
+      } else if (hit == false) {
+        missed = true;
+        stage = _Stage.done;
+      }
+    });
   }
 
   Future<void> _rollDamage() async {
@@ -96,6 +122,7 @@ class _AttackCardState extends State<AttackCard> {
               '(${atk.weapon.damageType}).',
     );
     if (r == null) return;
+    widget.onDamage?.call(r);
     setState(() {
       damageRoll = r;
       stage = _Stage.done;
@@ -157,6 +184,17 @@ class _AttackCardState extends State<AttackCard> {
           ),
         ];
       case _Stage.askHit:
+        if (waiting) {
+          return [
+            Text('You rolled ${hitRoll!.total} to hit.', style: theme.textTheme.titleMedium),
+            const SizedBox(height: 8),
+            const Row(children: [
+              SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+              SizedBox(width: 10),
+              Text('Checking with the DM...'),
+            ]),
+          ];
+        }
         return [
           Text('You rolled ${hitRoll!.total} to hit.', style: theme.textTheme.titleMedium),
           if (b) const Text('Step 2: Tell the DM your total. The DM says if it hits.'),
@@ -196,7 +234,7 @@ class _AttackCardState extends State<AttackCard> {
           else if (missed)
             Text('Missed.', style: theme.textTheme.titleMedium)
           else if (damageRoll != null)
-            Text('${damageRoll!.total} ${atk.weapon.damageType} damage. Tell the DM.',
+            Text('${damageRoll!.total} ${atk.weapon.damageType} damage.${widget.onDamage != null ? ' Sent to the DM.' : ' Tell the DM.'}',
                 style: theme.textTheme.titleMedium),
           if (missed && atk.hasMastery && atk.weapon.mastery == 'Graze' && grazeDamage > 0)
             Text('Graze: the target still takes $grazeDamage ${atk.weapon.damageType} damage.'),

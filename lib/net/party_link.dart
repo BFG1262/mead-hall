@@ -358,6 +358,13 @@ class PartyClient {
         if (msg['type'] == 'party') {
           client.members.value =
               ((msg['members'] as List?) ?? []).map((e) => e as Map<String, dynamic>).toList();
+        } else if (msg['type'] == 'targets') {
+          client.targets.value =
+              ((msg['list'] as List?) ?? []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+          final t = client.target.value;
+          if (t != null && !client.targets.value.any((x) => x['id'] == t)) client.target.value = null;
+        } else if (msg['type'] == 'reply') {
+          client._replies.remove(msg['rid'])?.complete(msg);
         } else if (msg['type'] == 'lobby') {
           final c = client._lobby;
           client._lobby = null;
@@ -378,6 +385,56 @@ class PartyClient {
   }
 
   Completer<List<Character>>? _lobby;
+
+  /// Creatures in the fight that this player can target, and the one they picked.
+  final targets = ValueNotifier<List<Map<String, dynamic>>>([]);
+  final target = ValueNotifier<String?>(null);
+
+  Map<String, dynamic>? get targetInfo {
+    for (final t in targets.value) {
+      if (t['id'] == target.value) return t;
+    }
+    return null;
+  }
+
+  final _replies = <int, Completer<Map<String, dynamic>>>{};
+  int _rid = 0;
+
+  /// Sends a message and waits for the DM's answer (null if the DM doesn't answer).
+  Future<Map<String, dynamic>?> request(Map<String, dynamic> msg) async {
+    final id = ++_rid;
+    final c = _replies[id] = Completer<Map<String, dynamic>>();
+    _send({...msg, 'rid': id});
+    try {
+      return await c.future.timeout(const Duration(seconds: 6));
+    } catch (_) {
+      _replies.remove(id);
+      return null;
+    }
+  }
+
+  /// Asks the DM whether an attack roll hits the picked target. Null: no target or no answer.
+  Future<bool?> attack(RollResult r, {required String label, bool crit = false}) async {
+    final t = target.value;
+    if (t == null) return null;
+    final rep = await request({
+      'type': 'attack',
+      'target': t,
+      'total': r.total,
+      'natural': r.natural ?? 0,
+      'crit': crit,
+      'label': label,
+    });
+    return rep?['hit'] as bool?;
+  }
+
+  /// Deals damage to the picked target. Returns false if there's no target.
+  bool damage(int amount, {String label = ''}) {
+    final t = target.value;
+    if (t == null || amount <= 0) return false;
+    _send({'type': 'damage', 'target': t, 'amount': amount, 'label': label});
+    return true;
+  }
 
   /// The DM's heroes nobody is playing yet.
   Future<List<Character>> lobby() {
