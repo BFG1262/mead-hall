@@ -1,3 +1,7 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 import '../character.dart';
@@ -58,11 +62,73 @@ class _CharacterListScreenState extends State<CharacterListScreen> {
     }
   }
 
+  void _snack(String t) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
+
+  /// Saves a hero to a file you can copy to another PC or send to a friend.
+  Future<void> _export(Character c) async {
+    final safe = c.name.trim().isEmpty ? 'hero' : c.name.trim().replaceAll(RegExp(r'[^A-Za-z0-9 _-]'), '');
+    final path = await FilePicker.platform.saveFile(
+      dialogTitle: 'Save ${c.name} to a file',
+      fileName: '$safe.meadhall',
+      type: FileType.custom,
+      allowedExtensions: ['meadhall'],
+    );
+    if (path == null) return;
+    final out = path.toLowerCase().endsWith('.meadhall') ? path : '$path.meadhall';
+    try {
+      await File(out).writeAsString(const JsonEncoder.withIndent('  ').convert(c.toJson()));
+      _snack('Saved ${c.name} to $out');
+    } catch (e) {
+      _snack('Couldn\'t save the file: $e');
+    }
+  }
+
+  /// Loads heroes from .meadhall (or .json) files.
+  Future<void> _import() async {
+    final res = await FilePicker.platform.pickFiles(
+      dialogTitle: 'Pick hero files',
+      type: FileType.custom,
+      allowedExtensions: ['meadhall', 'json'],
+      allowMultiple: true,
+    );
+    if (res == null) return;
+    final existing = {for (final c in characters ?? <Character>[]) c.id};
+    var added = 0;
+    final failed = <String>[];
+    for (final f in res.files) {
+      final path = f.path;
+      if (path == null) continue;
+      try {
+        final j = jsonDecode(await File(path).readAsString()) as Map<String, dynamic>;
+        if (j['name'] == null || j['rules'] == null) throw const FormatException('not a hero');
+        var hero = Character.fromJson(j);
+        // Keep both if this hero is already here (e.g. an older copy).
+        if (existing.contains(hero.id)) {
+          j.remove('id');
+          hero = Character.fromJson(j)..name = '${hero.name} (copy)';
+        }
+        await Storage.save(hero);
+        added++;
+      } catch (_) {
+        failed.add(f.name);
+      }
+    }
+    await _load();
+    _snack([
+      if (added > 0) 'Imported $added hero${added == 1 ? '' : 'es'}.',
+      if (failed.isNotEmpty) 'Couldn\'t read: ${failed.join(', ')}',
+    ].join(' '));
+  }
+
   @override
   Widget build(BuildContext context) {
     final list = characters;
     return GameScaffold(
       title: 'Your heroes',
+      actions: [
+        TextButton.icon(onPressed: _import, icon: const Icon(Icons.file_open), label: const Text('IMPORT HERO')),
+        const SizedBox(width: 8),
+      ],
       floatingActionButton: FloatingActionButton.extended(
         backgroundColor: RK.red,
         foregroundColor: RK.white,
@@ -132,11 +198,13 @@ class _CharacterListScreenState extends State<CharacterListScreen> {
                     if (v == 'print') {
                       Navigator.push(context, MaterialPageRoute(builder: (_) => SheetScreen(character: c)));
                     }
+                    if (v == 'export') _export(c);
                     if (v == 'delete') _delete(c);
                   },
                   itemBuilder: (_) => const [
                     PopupMenuItem(value: 'edit', child: Text('Edit / level up')),
                     PopupMenuItem(value: 'print', child: Text('Print character sheet')),
+                    PopupMenuItem(value: 'export', child: Text('Save to a file (share / back up)')),
                     PopupMenuItem(value: 'delete', child: Text('Delete')),
                   ],
                 ),

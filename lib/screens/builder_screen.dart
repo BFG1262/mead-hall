@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 
 import '../character.dart';
@@ -35,6 +37,10 @@ class _BuilderScreenState extends State<BuilderScreen> {
   final nameCtrl = TextEditingController();
   String spellSearch = '';
 
+  /// Search text for long pick lists (when content packs add many options).
+  final Map<String, String> _search = {};
+  int _detailsVersion = 0;
+
   RuleSet get content => Content.of(c.rules);
   Sheet get sheet => Sheet(c);
 
@@ -58,8 +64,9 @@ class _BuilderScreenState extends State<BuilderScreen> {
         _Step('Class', Icons.shield, _classStep),
         _Step('Background', Icons.history_edu, _backgroundStep),
         _Step('Abilities', Icons.fitness_center, _abilityStep),
-        if (sheet.charClass?.spellAbility != null) _Step('Spells', Icons.auto_awesome, _spellStep),
+        if (sheet.spellAbility != null) _Step('Spells', Icons.auto_awesome, _spellStep),
         _Step('Equipment', Icons.backpack, _equipmentStep),
+        _Step('Details', Icons.person, _detailsStep),
         _Step('Review', Icons.check_circle, _reviewStep),
       ];
 
@@ -233,14 +240,33 @@ class _BuilderScreenState extends State<BuilderScreen> {
     required String Function(T) id,
     required String Function(T) title,
     String Function(T)? subtitle,
+    String Function(T)? source,
     required void Function(T) onPick,
     double width = 260,
+    String? searchKey,
   }) {
-    return Wrap(
+    final key = searchKey ?? T.toString();
+    final q = (_search[key] ?? '').toLowerCase();
+    final searchable = items.length > 16;
+    final shown = !searchable || q.isEmpty
+        ? items
+        : items
+            .where((i) =>
+                title(i).toLowerCase().contains(q) ||
+                id(i) == selectedId ||
+                (source != null && source(i).toLowerCase().contains(q)))
+            .toList();
+    String? tag(T item) {
+      if (source == null) return null;
+      final src = source(item);
+      return src.startsWith('SRD') ? null : src;
+    }
+
+    final grid = Wrap(
       spacing: 10,
       runSpacing: 10,
       children: [
-        for (final item in items)
+        for (final item in shown)
           InkWell(
             onTap: () => setState(() => onPick(item)),
             child: AnimatedContainer(
@@ -267,12 +293,34 @@ class _BuilderScreenState extends State<BuilderScreen> {
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(color: RK.grey, fontSize: 12)),
                   ],
+                  if (tag(item) != null) ...[
+                    const SizedBox(height: 4),
+                    Text(tag(item)!.toUpperCase(),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: RK.red, fontSize: 10, letterSpacing: 1)),
+                  ],
                 ],
               ),
             ),
           ),
       ],
     );
+    if (!searchable) return grid;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      SizedBox(
+        width: 360,
+        child: TextField(
+          decoration: InputDecoration(
+            prefixIcon: const Icon(Icons.search),
+            hintText: 'Search ${items.length} options by name or book',
+          ),
+          onChanged: (v) => setState(() => _search[key] = v),
+        ),
+      ),
+      const SizedBox(height: 10),
+      grid,
+    ]);
   }
 
   /// Chips where up to [limit] can be picked.
@@ -382,6 +430,7 @@ class _BuilderScreenState extends State<BuilderScreen> {
               selectedId: c.speciesId,
               id: (s) => s.id,
               title: (s) => s.name,
+              source: (s) => s.source,
               subtitle: (s) {
                 final b = s.abilityBonus.entries.map((e) => '${e.key.toUpperCase()} +${e.value}').join(', ');
                 return 'Speed ${s.speed} ft · ${s.size}${b.isEmpty ? '' : ' · $b'}';
@@ -405,6 +454,7 @@ class _BuilderScreenState extends State<BuilderScreen> {
                 items: sp.subraces,
                 selectedId: c.subraceId,
                 id: (s) => s.id,
+                source: (s) => s.source,
                 title: (s) => s.name.replaceAll(RegExp(r'^[^:]+: '), ''),
                 subtitle: (s) => s.traits.map((t) => t.name).join(', '),
                 width: 220,
@@ -433,12 +483,14 @@ class _BuilderScreenState extends State<BuilderScreen> {
             ),
           if (sp.originFeat)
             GamePanel(
-              title: 'Versatile: pick an Origin feat',
+              title: c.rules == '2024' ? 'Versatile: pick an Origin feat' : 'Pick a feat',
               child: _tiles<Feat>(
-                items: content.featsOf('origin'),
+                items: c.rules == '2024' ? content.featsOf('origin') : content.feats,
+                searchKey: 'origin-feat',
                 selectedId: c.originFeatId,
                 id: (f) => f.id,
                 title: (f) => f.name,
+                source: (f) => f.source,
                 subtitle: (f) => _short(f.text),
                 onPick: (f) => c.originFeatId = f.id,
               ),
@@ -469,6 +521,7 @@ class _BuilderScreenState extends State<BuilderScreen> {
             selectedId: c.classId,
             id: (k) => k.id,
             title: (k) => k.name,
+            source: (k) => k.source,
             subtitle: (k) => 'Hit die d${k.hitDie} · Saves ${k.saves.map((e) => e.toUpperCase()).join('/')}'
                 '${k.spellAbility != null ? ' · Spells (${k.spellAbility!.toUpperCase()})' : ''}',
             width: 200,
@@ -493,6 +546,7 @@ class _BuilderScreenState extends State<BuilderScreen> {
                 selectedId: s.subclass?.id,
                 id: (x) => x.id,
                 title: (x) => x.name,
+                source: (x) => x.source,
                 subtitle: (x) => _short(x.text),
                 width: 400,
                 onPick: (x) => c.subclassId = x.id,
@@ -569,13 +623,16 @@ class _BuilderScreenState extends State<BuilderScreen> {
         GamePanel(
           title: 'Choose your background',
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            _help('What your hero did before adventuring. The free rules include '
-                '${content.backgrounds.map((b) => b.name).join(', ')}.'),
+            _help(content.packNames.isEmpty
+                ? 'What your hero did before adventuring. The free rules include '
+                    '${content.backgrounds.map((b) => b.name).join(', ')}. Add more with Content on the main menu.'
+                : 'What your hero did before adventuring.'),
             _tiles<Background>(
               items: content.backgrounds,
               selectedId: c.backgroundId,
               id: (b) => b.id,
               title: (b) => b.name,
+              source: (b) => b.source,
               subtitle: (b) => 'Skills: ${b.skills.map(skillName).join(', ')}',
               onPick: (b) {
                 c.backgroundId = b.id;
@@ -845,6 +902,7 @@ class _BuilderScreenState extends State<BuilderScreen> {
             selectedId: choice.featId,
             id: (f) => f.id,
             title: (f) => f.name,
+            source: (f) => f.source,
             subtitle: (f) => _short(f.text),
             onPick: (f) => choice.featId = f.id,
           ),
@@ -879,7 +937,7 @@ class _BuilderScreenState extends State<BuilderScreen> {
         GamePanel(
           title: 'Spellcasting',
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('Spellcasting ability: ${abilityNames[cls.spellAbility]} · '
+            Text('Spellcasting ability: ${abilityNames[s.spellAbility]} · '
                 'Save DC ${s.spellSaveDc} · Spell attack ${signed(s.spellAttack)}'),
             Text('Spell slots: ${[for (var i = 0; i < s.spellSlots.length; i++) if (s.spellSlots[i] > 0) 'L${i + 1}×${s.spellSlots[i]}'].join('  ')}'),
             const SizedBox(height: 8),
@@ -962,6 +1020,7 @@ class _BuilderScreenState extends State<BuilderScreen> {
               selectedId: c.armorId,
               id: (a) => a.id,
               title: (a) => a.name,
+              source: (a) => a.source,
               subtitle: (a) {
                 final dex = a.dexMax == 0 ? '' : (a.dexMax >= 99 ? ' + Dex' : ' + Dex (max ${a.dexMax})');
                 return '${a.type} · AC ${a.ac}$dex${a.strReq > 0 ? ' · Str ${a.strReq}' : ''}';
@@ -1011,6 +1070,144 @@ class _BuilderScreenState extends State<BuilderScreen> {
               decoration: const InputDecoration(
                   labelText: 'Other gear', hintText: 'Explorer\'s pack, rope, torches, holy symbol...'),
               onChanged: (v) => c.inventory = v,
+            ),
+          ]),
+        ),
+      ],
+    );
+  }
+
+  // ---------- Details ----------
+
+  static const _alignments = [
+    'Lawful Good', 'Neutral Good', 'Chaotic Good',
+    'Lawful Neutral', 'Neutral', 'Chaotic Neutral',
+    'Lawful Evil', 'Neutral Evil', 'Chaotic Evil',
+  ];
+
+  Widget _detailField(String key, String label, {double width = 200, int lines = 1, String hint = ''}) {
+    return SizedBox(
+      width: width,
+      child: TextFormField(
+        key: ValueKey('detail-$key-$_detailsVersion'),
+        initialValue: c.detail(key),
+        maxLines: lines,
+        minLines: lines > 1 ? 2 : 1,
+        decoration: InputDecoration(labelText: label, hintText: hint),
+        onChanged: (v) => c.details[key] = v,
+      ),
+    );
+  }
+
+  /// Personality, ideal, bond or flaw with roll/choose buttons from the background's table.
+  Widget _tableField(String key, String label, String table, int count) {
+    final options = sheet.background?.tables[table] ?? const <String>[];
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [
+        Expanded(child: _detailField(key, label, width: double.infinity, lines: 3)),
+        if (options.isNotEmpty) ...[
+          const SizedBox(width: 8),
+          Column(children: [
+            IconButton(
+              tooltip: 'Roll on the ${sheet.background!.name} table',
+              icon: const Icon(Icons.casino, color: RK.red),
+              onPressed: () {
+                final picks = List.of(options)..shuffle(Random());
+                setState(() {
+                  c.details[key] = picks.take(count).join('\n');
+                  _detailsVersion++;
+                });
+              },
+            ),
+            IconButton(
+              tooltip: 'Choose from the ${sheet.background!.name} table',
+              icon: const Icon(Icons.list),
+              onPressed: () async {
+                final pick = await showDialog<String>(
+                  context: context,
+                  builder: (ctx) => SimpleDialog(
+                    title: Text(label.toUpperCase()),
+                    children: [
+                      for (final o in options)
+                        SimpleDialogOption(onPressed: () => Navigator.pop(ctx, o), child: Text(o)),
+                    ],
+                  ),
+                );
+                if (pick == null) return;
+                setState(() {
+                  final now = c.detail(key).trim();
+                  c.details[key] = count > 1 && now.isNotEmpty ? '$now\n$pick' : pick;
+                  _detailsVersion++;
+                });
+              },
+            ),
+          ]),
+        ],
+      ]),
+      const SizedBox(height: 10),
+    ]);
+  }
+
+  Widget _detailsStep() {
+    final bg = sheet.background;
+    final hasTables = bg != null && bg.tables.isNotEmpty;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        GamePanel(
+          title: 'Who are they?',
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            _help('All optional. These print on the character sheet.'),
+            SizedBox(
+              width: 260,
+              child: DropdownButtonFormField<String>(
+                value: _alignments.contains(c.detail('alignment')) ? c.detail('alignment') : null,
+                decoration: const InputDecoration(labelText: 'Alignment'),
+                items: [for (final a in _alignments) DropdownMenuItem(value: a, child: Text(a))],
+                onChanged: (v) => setState(() => c.details['alignment'] = v ?? ''),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Wrap(spacing: 12, runSpacing: 12, children: [
+              _detailField('age', 'Age', width: 120),
+              _detailField('height', 'Height', width: 120),
+              _detailField('weight', 'Weight', width: 120),
+              _detailField('eyes', 'Eyes', width: 140),
+              _detailField('skin', 'Skin', width: 140),
+              _detailField('hair', 'Hair', width: 140),
+            ]),
+          ]),
+        ),
+        GamePanel(
+          title: 'Personality',
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            _help(hasTables
+                ? 'Roll the dice for a random pick from the ${bg?.name} tables, or use the list to choose one.'
+                : 'Write a line or two for each. Backgrounds with personality tables give you dice to roll them.'),
+            _tableField('personality', 'Personality traits', 'Personality Trait', 2),
+            _tableField('ideals', 'Ideals', 'Ideal', 1),
+            _tableField('bonds', 'Bonds', 'Bond', 1),
+            _tableField('flaws', 'Flaws', 'Flaw', 1),
+          ]),
+        ),
+        GamePanel(
+          title: 'Story',
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            _detailField('appearance', 'Appearance', width: double.infinity, lines: 3),
+            const SizedBox(height: 10),
+            _detailField('allies', 'Allies and organizations', width: double.infinity, lines: 3),
+            const SizedBox(height: 10),
+            _detailField('treasure', 'Treasure', width: double.infinity, lines: 2),
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: TextFormField(
+                initialValue: c.notes,
+                maxLines: 6,
+                minLines: 3,
+                decoration: const InputDecoration(labelText: 'Backstory'),
+                onChanged: (v) => c.notes = v,
+              ),
             ),
           ]),
         ),

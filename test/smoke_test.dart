@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mead_hall/character.dart';
 import 'package:mead_hall/content.dart';
+import 'package:mead_hall/packs/pack_store.dart';
 import 'package:mead_hall/rules.dart';
 import 'package:mead_hall/screens/builder_screen.dart';
 import 'package:mead_hall/screens/dashboard_screen.dart';
@@ -68,6 +69,49 @@ void main() {
     await _loadFont('CinzelDecorative', ['assets/fonts/CinzelDecorative-Bold.ttf']);
     await Content.load();
     Storage.overrideDir = Directory.systemTemp.createTempSync('meadhall-smoke');
+    // The made-up test pack adds a class (Geomancer) and a casting fighter subclass to 2014.
+    await PackStore.loadAll();
+    await PackStore.installFromFolder(Directory('test/fixtures/pack').absolute.path);
+  });
+
+  testWidgets('imported class and subclass casters', (tester) async {
+    tester.view.physicalSize = const Size(1600, 1000);
+    tester.view.devicePixelRatio = 1;
+    final set = Content.of('2014');
+    final geo = set.classById('geomancer')!;
+    final fighter = set.classById('fighter')!;
+    final carver = fighter.subclasses.firstWhere((x) => x.name == 'Rune Carver');
+    for (final level in [3, 7, 20]) {
+      for (final make in [
+        () => hero('2014', geo, level),
+        () => hero('2014', fighter, level)..subclassId = carver.id,
+      ]) {
+        final c = make();
+        final s = Sheet(c);
+        c.cantrips = s.classSpellList.where((x) => x.level == 0).take(s.cantripsAllowed).map((x) => x.id).toList();
+        c.spells = s.classSpellList
+            .where((x) => x.level > 0 && x.level <= s.maxSpellLevel)
+            .take(s.spellsAllowed)
+            .map((x) => x.id)
+            .toList();
+        expect(Sheet(c).isCaster, isTrue, reason: '${c.name} casts');
+        final pdf = await tester.runAsync(() => buildSheetPdf(c));
+        expect(pdf!.length, greaterThan(1000));
+        await tester.pumpWidget(MaterialApp(theme: buildTheme(), home: DashboardScreen(character: c)));
+        await tester.pump();
+        await tester.tap(find.text('SPELLS').first);
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(tester.takeException(), isNull, reason: '${c.name} spells tab');
+        await tester.pumpWidget(MaterialApp(theme: buildTheme(), home: BuilderScreen(existing: c)));
+        await tester.pump();
+        for (final step in ['SPECIES', 'CLASS', 'SPELLS', 'DETAILS', 'REVIEW']) {
+          await tester.tap(find.text(step).first);
+          await tester.pump(const Duration(milliseconds: 200));
+          expect(tester.takeException(), isNull, reason: '${c.name} builder $step');
+        }
+        await tester.pumpWidget(const SizedBox());
+      }
+    }
   });
 
   for (final rules in ['2014', '2024']) {
@@ -91,10 +135,13 @@ void main() {
           await tester.tap(find.text('FEATURES').first);
           await tester.pump(const Duration(milliseconds: 400));
           expect(tester.takeException(), isNull, reason: '${cls.name} features tab');
+          await tester.tap(find.text('GEAR').first);
+          await tester.pump(const Duration(milliseconds: 400));
+          expect(tester.takeException(), isNull, reason: '${cls.name} gear tab');
 
           await tester.pumpWidget(MaterialApp(theme: buildTheme(), home: BuilderScreen(existing: c)));
           await tester.pump();
-          for (final step in ['SPECIES', 'CLASS', 'BACKGROUND', 'ABILITIES', 'EQUIPMENT', 'REVIEW']) {
+          for (final step in ['SPECIES', 'CLASS', 'BACKGROUND', 'ABILITIES', 'EQUIPMENT', 'DETAILS', 'REVIEW']) {
             await tester.tap(find.text(step).first);
             await tester.pump(const Duration(milliseconds: 200));
             expect(tester.takeException(), isNull, reason: '${cls.name} builder $step');

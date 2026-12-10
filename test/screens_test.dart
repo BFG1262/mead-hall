@@ -9,7 +9,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mead_hall/character.dart';
 import 'package:mead_hall/content.dart';
+import 'package:mead_hall/packs/pack_store.dart';
 import 'package:mead_hall/screens/builder_screen.dart';
+import 'package:mead_hall/screens/content_screen.dart';
 import 'package:mead_hall/screens/dashboard_screen.dart';
 import 'package:mead_hall/screens/dm/dm_screen.dart';
 import 'package:mead_hall/screens/home_screen.dart';
@@ -51,6 +53,23 @@ Character _wizard() => Character(
       spells: ['magic-missile', 'shield', 'fireball', 'misty-step'],
       weaponIds: ['quarterstaff', 'dagger'],
       asi: {'4': AsiChoice(kind: 'asi', bonus: {'int': 2})},
+      notes: 'Raised among the archives of a coastal city, Elowen left to find a book that was never returned.',
+      details: {
+        'alignment': 'Neutral Good',
+        'age': '142',
+        'height': '5 ft 7 in',
+        'weight': '120 lb',
+        'eyes': 'Silver',
+        'skin': 'Pale',
+        'hair': 'Black',
+        'personality': 'I use long words to sound smart.\nI am always reading.',
+        'ideals': 'Knowledge. The path to power is through learning.',
+        'bonds': 'I am hunting a lost book.',
+        'flaws': 'I overlook obvious answers.',
+        'appearance': 'Tall and thin, ink on her fingers, a grey travelling cloak.',
+        'allies': 'The Archive of Saltmere - the librarians still write to her.',
+        'treasure': 'A silver bookmark shaped like a feather.',
+      },
     );
 
 void main() {
@@ -66,6 +85,8 @@ void main() {
     await Content.load();
     final tmp = Directory.systemTemp.createTempSync('meadhall');
     Storage.overrideDir = tmp;
+    await PackStore.loadAll();
+    await PackStore.installFromFolder(Directory('test/fixtures/pack').absolute.path);
     await Storage.save(_wizard());
     final w = _wizard();
     await CampaignStorage.save({
@@ -135,4 +156,16 @@ void main() {
   testWidgets('dashboard-spells', (t) => shot(t, DashboardScreen(character: _wizard()), 'dashboard-spells', tap: 'SPELLS'));
   testWidgets('dm-initiative', (t) => shot(t, const DmScreen(), 'dm-initiative', tap: 'INITIATIVE'));
   testWidgets('dm-monsters', (t) => shot(t, const DmScreen(), 'dm-monsters', tap: 'MONSTERS'));
+  testWidgets('content', (t) => shot(t, const ContentScreen(), 'content'));
+  testWidgets('builder-details', (t) => shot(t, BuilderScreen(existing: _wizard()), 'builder-details', tap: 'DETAILS'));
+  testWidgets('dashboard-gear', (t) => shot(t, DashboardScreen(character: _wizard()), 'dashboard-gear', tap: 'GEAR'));
+  testWidgets('builder-species-2014-pack', (t) {
+    final c = _wizard()
+      ..rules = '2014'
+      ..speciesId = 'pk-id_test_race_stoneborn'
+      ..subraceId = 'pk-id_test_sub_race_hill_stoneborn'
+      ..classId = 'geomancer'
+      ..backgroundId = 'pk-id_test_background_quarry_worker';
+    return shot(t, BuilderScreen(existing: c), 'builder-species-2014-pack', tap: 'SPECIES');
+  });
 }

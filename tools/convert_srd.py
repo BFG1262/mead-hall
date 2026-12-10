@@ -296,6 +296,18 @@ def classes(rules):
 
 # ---------------------------------------------------------------- backgrounds, feats
 
+def bg_tables(b):
+    out = {}
+    for key, name in [('personality_traits', 'Personality Trait'), ('ideals', 'Ideal'),
+                      ('bonds', 'Bond'), ('flaws', 'Flaw')]:
+        opts = ((b.get(key) or {}).get('from') or {}).get('options') or []
+        items = [o.get('string') or o.get('desc') for o in opts]
+        items = [i for i in items if i]
+        if items:
+            out[name] = items
+    return out
+
+
 def backgrounds(rules):
     out = []
     for b in load(rules, 'Backgrounds'):
@@ -312,6 +324,7 @@ def backgrounds(rules):
             'feat': feat['index'] if feat else None,
             'featNote': feat.get('note') if feat else None,
             'feature': {'name': feature['name'], 'text': text(feature.get('desc'))} if feature else None,
+            'tables': bg_tables(b),
         })
     return out
 
@@ -481,6 +494,37 @@ def monsters(rules):
     return out
 
 
+def items(rules):
+    """Adventuring gear, tools, packs and magic items for the gear catalog."""
+    out = []
+    for e in load(rules, 'Equipment'):
+        cats = [c['index'] for c in e.get('equipment_categories', [])]
+        cat = (e.get('equipment_category') or {}).get('index') or (cats[0] if cats else '')
+        if cat in ('weapon', 'armor', 'weapons') or 'weapons' in cats or 'armor' in cats:
+            continue
+        cost = e.get('cost') or {}
+        out.append({
+            'id': e['index'], 'name': e['name'],
+            'category': (e.get('gear_category') or e.get('equipment_category') or {}).get('name')
+                        or (e.get('equipment_categories') or [{}])[0].get('name', 'Gear'),
+            'cost': f"{cost.get('quantity')} {cost.get('unit')}" if cost else '',
+            'weight': e.get('weight') or 0,
+            'rarity': '',
+            'text': text(e),
+        })
+    for m in load(rules, 'Magic-Items'):
+        if m.get('variant'):
+            continue
+        out.append({
+            'id': 'magic-' + m['index'], 'name': m['name'],
+            'category': 'Magic item' + (f" ({m['equipment_category']['name']})" if m.get('equipment_category') else ''),
+            'cost': '', 'weight': 0,
+            'rarity': (m.get('rarity') or {}).get('name', ''),
+            'text': text(m),
+        })
+    return out
+
+
 def conditions(rules):
     return [{'name': c['name'], 'text': text(c)} for c in load(rules, 'Conditions')]
 
@@ -500,6 +544,7 @@ def build(rules):
         'spells': spells(rules),
         'monsters': monsters(rules),
         'conditions': conditions(rules),
+        'items': items(rules),
     }
     path = os.path.join(OUT, f'srd-{rules}.json')
     with open(path, 'w', encoding='utf-8') as f:

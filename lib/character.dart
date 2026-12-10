@@ -61,7 +61,13 @@ class Character {
   List<String> conditions;
   int deathSuccesses;
   int deathFailures;
+  int hitDiceUsed;
+  String? concentration; // spell id being concentrated on
   String notes;
+
+  /// Story details for the sheet: alignment, age, height, weight, eyes, skin,
+  /// hair, personality, ideals, bonds, flaws, appearance, allies, treasure.
+  Map<String, String> details;
 
   // Preferences
   bool beginnerMode;
@@ -105,7 +111,10 @@ class Character {
     List<String>? conditions,
     this.deathSuccesses = 0,
     this.deathFailures = 0,
+    this.hitDiceUsed = 0,
+    this.concentration,
     this.notes = '',
+    Map<String, String>? details,
     this.beginnerMode = true,
     this.diceMode = 'app',
     Map<String, bool>? sharing,
@@ -124,7 +133,10 @@ class Character {
         resourcesUsed = resourcesUsed ?? {},
         slotsUsed = slotsUsed ?? List.filled(9, 0),
         conditions = conditions ?? [],
+        details = details ?? {},
         sharing = sharing ?? defaultSharing();
+
+  String detail(String key) => details[key] ?? '';
 
   static Map<String, bool> defaultSharing() => {
         'ac': true,
@@ -181,7 +193,10 @@ class Character {
         'conditions': conditions,
         'deathSuccesses': deathSuccesses,
         'deathFailures': deathFailures,
+        'hitDiceUsed': hitDiceUsed,
+        'concentration': concentration,
         'notes': notes,
+        'details': details,
         'beginnerMode': beginnerMode,
         'diceMode': diceMode,
         'sharing': sharing,
@@ -237,7 +252,10 @@ class Character {
       conditions: _list(j['conditions']),
       deathSuccesses: (j['deathSuccesses'] as num?)?.toInt() ?? 0,
       deathFailures: (j['deathFailures'] as num?)?.toInt() ?? 0,
+      hitDiceUsed: (j['hitDiceUsed'] as num?)?.toInt() ?? 0,
+      concentration: j['concentration'] as String?,
       notes: (j['notes'] as String?) ?? '',
+      details: (j['details'] as Map<String, dynamic>? ?? {}).map((k, v) => MapEntry(k, v.toString())),
       beginnerMode: (j['beginnerMode'] as bool?) ?? true,
       diceMode: (j['diceMode'] as String?) ?? 'app',
       sharing: j['sharing'] == null

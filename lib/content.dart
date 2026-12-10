@@ -76,10 +76,13 @@ class Trait {
 List<Trait> _traits(dynamic v) => _maps(v).map(Trait.fromJson).toList();
 
 class Subrace {
+  /// Where this came from: 'SRD 5.1', 'SRD 5.2' or an imported pack's book name.
+  String source = 'SRD';
   final String id, name, text;
   final Map<String, int> abilityBonus;
   final List<Trait> traits;
   final List<String> skills;
+  Subrace(this.id, this.name, this.text, this.abilityBonus, this.traits, this.skills);
   Subrace.fromJson(J j)
       : id = j['id'] as String,
         name = j['name'] as String,
@@ -90,6 +93,8 @@ class Subrace {
 }
 
 class Species {
+  /// Where this came from: 'SRD 5.1', 'SRD 5.2' or an imported pack's book name.
+  String source = 'SRD';
   final String id, name, size, languages, text;
   final int speed, skillChoices;
   final bool originFeat;
@@ -99,6 +104,26 @@ class Species {
   final List<String> skills;
   final List<Trait> traits;
   final List<Subrace> subraces;
+  Species({
+    required this.id,
+    required this.name,
+    this.size = 'Medium',
+    this.languages = '',
+    this.text = '',
+    this.speed = 30,
+    this.skillChoices = 0,
+    this.originFeat = false,
+    Map<String, int>? abilityBonus,
+    this.abilityChoiceCount = 0,
+    List<String>? abilityChoiceFrom,
+    List<String>? skills,
+    List<Trait>? traits,
+    List<Subrace>? subraces,
+  })  : abilityBonus = abilityBonus ?? {},
+        abilityChoiceFrom = abilityChoiceFrom ?? [],
+        skills = skills ?? [],
+        traits = traits ?? [],
+        subraces = subraces ?? [];
   Species.fromJson(J j)
       : id = j['id'] as String,
         name = j['name'] as String,
@@ -129,6 +154,20 @@ class ClassLevel {
   final List<int> slots;
   final Map<String, Resource> resources;
   final Map<String, dynamic> extra;
+  ClassLevel({
+    required this.level,
+    required this.prof,
+    this.cantrips = 0,
+    this.spellsKnown,
+    this.prepared,
+    List<Trait>? features,
+    List<int>? slots,
+    Map<String, Resource>? resources,
+    Map<String, dynamic>? extra,
+  })  : features = features ?? [],
+        slots = slots ?? List.filled(9, 0),
+        resources = resources ?? {},
+        extra = extra ?? {};
   ClassLevel.fromJson(J j)
       : level = (j['level'] as num).toInt(),
         prof = (j['prof'] as num?)?.toInt() ?? 2,
@@ -143,8 +182,20 @@ class ClassLevel {
 }
 
 class Subclass {
+  /// Where this came from: 'SRD 5.1', 'SRD 5.2' or an imported pack's book name.
+  String source = 'SRD';
   final String id, name, text;
   final List<Trait> features;
+
+  /// Spellcasting that comes from the subclass itself (third casters).
+  String? castingAbility;
+  String? castingList;
+  Map<int, List<int>> slotsByLevel = {};
+  Map<int, int> cantripsByLevel = {};
+  Map<int, int> knownByLevel = {};
+
+  Subclass(this.id, this.name, this.text, this.features);
+
   Subclass.fromJson(J j)
       : id = j['id'] as String,
         name = j['name'] as String,
@@ -154,6 +205,7 @@ class Subclass {
 
 class StyleOption {
   final String id, name, text;
+  StyleOption(this.id, this.name, this.text);
   StyleOption.fromJson(J j)
       : id = j['id'] as String,
         name = j['name'] as String,
@@ -161,6 +213,8 @@ class StyleOption {
 }
 
 class CharClass {
+  /// Where this came from: 'SRD 5.1', 'SRD 5.2' or an imported pack's book name.
+  String source = 'SRD';
   final String id, name, caster;
   final int hitDie, skillCount, subclassLevel;
   final String? spellAbility;
@@ -171,6 +225,34 @@ class CharClass {
   final List<StyleOption> fightingStyles;
   final List<ClassLevel> levels;
   final List<Subclass> subclasses;
+  CharClass({
+    required this.id,
+    required this.name,
+    this.caster = 'none',
+    required this.hitDie,
+    this.skillCount = 2,
+    this.subclassLevel = 3,
+    this.spellAbility,
+    this.spellStartLevel,
+    this.fightingStyleLevel,
+    this.prepares = false,
+    List<String>? saves,
+    List<String>? skillOptions,
+    List<String>? proficiencies,
+    List<String>? armor,
+    List<int>? asiLevels,
+    List<int>? expertiseLevels,
+    List<StyleOption>? fightingStyles,
+    required this.levels,
+    List<Subclass>? subclasses,
+  })  : saves = saves ?? [],
+        skillOptions = skillOptions ?? [],
+        proficiencies = proficiencies ?? [],
+        armor = armor ?? [],
+        asiLevels = asiLevels ?? [],
+        expertiseLevels = expertiseLevels ?? [],
+        fightingStyles = fightingStyles ?? [],
+        subclasses = subclasses ?? [];
   CharClass.fromJson(J j)
       : id = j['id'] as String,
         name = j['name'] as String,
@@ -197,10 +279,31 @@ class CharClass {
 }
 
 class Background {
+  /// Where this came from: 'SRD 5.1', 'SRD 5.2' or an imported pack's book name.
+  String source = 'SRD';
   final String id, name, languages;
   final List<String> skills, tools, abilityOptions;
   final String? feat, featNote;
   final Trait? feature;
+
+  /// Personality tables from imported content: 'Personality Trait', 'Ideal', 'Bond', 'Flaw'.
+  Map<String, List<String>> tables;
+
+  Background({
+    required this.id,
+    required this.name,
+    this.languages = '',
+    List<String>? skills,
+    List<String>? tools,
+    List<String>? abilityOptions,
+    this.feat,
+    this.featNote,
+    this.feature,
+    Map<String, List<String>>? tables,
+  })  : skills = skills ?? [],
+        tools = tools ?? [],
+        abilityOptions = abilityOptions ?? [],
+        tables = tables ?? {};
   Background.fromJson(J j)
       : id = j['id'] as String,
         name = j['name'] as String,
@@ -210,11 +313,15 @@ class Background {
         abilityOptions = _strs(j['abilityOptions']),
         feat = j['feat'] as String?,
         featNote = j['featNote'] as String?,
-        feature = j['feature'] == null ? null : Trait.fromJson(j['feature'] as J);
+        feature = j['feature'] == null ? null : Trait.fromJson(j['feature'] as J),
+        tables = (j['tables'] as J? ?? {}).map((k, v) => MapEntry(k, _strs(v)));
 }
 
 class Feat {
+  /// Where this came from: 'SRD 5.1', 'SRD 5.2' or an imported pack's book name.
+  String source = 'SRD';
   final String id, name, category, text;
+  Feat(this.id, this.name, this.category, this.text);
   Feat.fromJson(J j)
       : id = j['id'] as String,
         name = j['name'] as String,
@@ -223,10 +330,24 @@ class Feat {
 }
 
 class Weapon {
+  /// Where this came from: 'SRD 5.1', 'SRD 5.2' or an imported pack's book name.
+  String source = 'SRD';
   final String id, name, category, damage, damageType;
   final bool ranged;
   final List<String> properties;
   final String? range, versatile, mastery;
+  Weapon({
+    required this.id,
+    required this.name,
+    required this.category,
+    required this.damage,
+    required this.damageType,
+    required this.ranged,
+    List<String>? properties,
+    this.range,
+    this.versatile,
+    this.mastery,
+  }) : properties = properties ?? [];
   Weapon.fromJson(J j)
       : id = j['id'] as String,
         name = j['name'] as String,
@@ -242,10 +363,12 @@ class Weapon {
 }
 
 class Armor {
+  /// Where this came from: 'SRD 5.1', 'SRD 5.2' or an imported pack's book name.
+  String source = 'SRD';
   final String id, name, type;
   final int ac, dexMax, strReq;
   final bool stealthDis;
-  const Armor(this.id, this.name, this.type, this.ac, this.dexMax, this.strReq, this.stealthDis);
+  Armor(this.id, this.name, this.type, this.ac, this.dexMax, this.strReq, this.stealthDis);
   Armor.fromJson(J j)
       : id = j['id'] as String,
         name = j['name'] as String,
@@ -256,11 +379,12 @@ class Armor {
         stealthDis = (j['stealthDis'] as bool?) ?? false;
 }
 
-const noArmor = Armor('none', 'No armor', 'none', 10, 99, 0, false);
+final noArmor = Armor('none', 'No armor', 'none', 10, 99, 0, false);
 
 class SpellDamage {
   final String type;
   final Map<String, String>? byCharLevel, bySlot;
+  SpellDamage(this.type, {this.byCharLevel, this.bySlot});
   SpellDamage.fromJson(J j)
       : type = (j['type'] as String?) ?? '',
         byCharLevel = (j['byCharLevel'] as J?)?.map((k, v) => MapEntry(k, v as String)),
@@ -268,6 +392,8 @@ class SpellDamage {
 }
 
 class Spell {
+  /// Where this came from: 'SRD 5.1', 'SRD 5.2' or an imported pack's book name.
+  String source = 'SRD';
   final String id, name, school, castingTime, range, components, duration, text, higher;
   final int level;
   final bool concentration, ritual;
@@ -275,6 +401,26 @@ class Spell {
   final String? attack, save, upcast;
   final SpellDamage? damage;
   final Map<String, String>? heal;
+  Spell({
+    required this.id,
+    required this.name,
+    required this.level,
+    this.school = '',
+    this.castingTime = '',
+    this.range = '',
+    this.components = '',
+    this.duration = '',
+    this.text = '',
+    this.higher = '',
+    this.concentration = false,
+    this.ritual = false,
+    List<String>? classes,
+    this.attack,
+    this.save,
+    this.upcast,
+    this.damage,
+    this.heal,
+  }) : classes = classes ?? [];
   Spell.fromJson(J j)
       : id = j['id'] as String,
         name = j['name'] as String,
@@ -296,6 +442,22 @@ class Spell {
         heal = (j['heal'] as J?)?.map((k, v) => MapEntry(k, v as String));
 
   String get levelLabel => level == 0 ? 'Cantrip' : 'Level $level';
+}
+
+/// Gear, tools, packs and magic items for the inventory catalog.
+class GearItem {
+  final String id, name, category, cost, rarity, text;
+  final num weight;
+  String source = 'SRD';
+  GearItem(this.id, this.name, this.category, this.cost, this.rarity, this.text, this.weight);
+  GearItem.fromJson(J j)
+      : id = j['id'] as String,
+        name = j['name'] as String,
+        category = (j['category'] as String?) ?? 'Gear',
+        cost = (j['cost'] as String?) ?? '',
+        rarity = (j['rarity'] as String?) ?? '',
+        text = (j['text'] as String?) ?? '',
+        weight = (j['weight'] as num?) ?? 0;
 }
 
 class MonsterAction {
@@ -366,6 +528,10 @@ class RuleSet {
   final List<Spell> spells;
   final List<Monster> monsters;
   final List<Trait> conditions;
+  final List<GearItem> items;
+
+  /// Names of the imported packs merged into this set.
+  final List<String> packNames = [];
 
   RuleSet.fromJson(J j)
       : rules = j['rules'] as String,
@@ -378,7 +544,40 @@ class RuleSet {
         masteries = (j['masteries'] as J? ?? {}).map((k, v) => MapEntry(k, v as String)),
         spells = _maps(j['spells']).map(Spell.fromJson).toList(),
         monsters = _maps(j['monsters']).map(Monster.fromJson).toList(),
-        conditions = _maps(j['conditions']).map(Trait.fromJson).toList();
+        conditions = _maps(j['conditions']).map(Trait.fromJson).toList(),
+        items = _maps(j['items']).map(GearItem.fromJson).toList() {
+    final label = rules == '2024' ? 'SRD 5.2' : 'SRD 5.1';
+    for (final x in species) {
+      x.source = label;
+      for (final sr in x.subraces) {
+        sr.source = label;
+      }
+    }
+    for (final x in classes) {
+      x.source = label;
+      for (final sc in x.subclasses) {
+        sc.source = label;
+      }
+    }
+    for (final x in backgrounds) {
+      x.source = label;
+    }
+    for (final x in feats) {
+      x.source = label;
+    }
+    for (final x in weapons) {
+      x.source = label;
+    }
+    for (final x in armor) {
+      x.source = label;
+    }
+    for (final x in spells) {
+      x.source = label;
+    }
+    for (final x in items) {
+      x.source = label;
+    }
+  }
 
   static T? _find<T>(List<T> items, String? id, String Function(T) key) {
     if (id == null) return null;
@@ -403,11 +602,25 @@ class RuleSet {
 
 class Content {
   static final Map<String, RuleSet> _sets = {};
+  static final Map<String, J> _raw = {};
+
+  /// Called with each ruleset after the SRD loads, to merge imported packs.
+  static void Function(RuleSet set)? packMerger;
 
   static Future<void> load() async {
     for (final r in ['2014', '2024']) {
       final raw = await rootBundle.loadString('assets/content/srd-$r.json');
-      _sets[r] = RuleSet.fromJson(jsonDecode(raw) as J);
+      _raw[r] = jsonDecode(raw) as J;
+    }
+    rebuild();
+  }
+
+  /// Rebuilds both rulesets from the SRD and the enabled packs.
+  static void rebuild() {
+    for (final r in _raw.keys) {
+      final set = RuleSet.fromJson(_raw[r]!);
+      packMerger?.call(set);
+      _sets[r] = set;
     }
   }
 

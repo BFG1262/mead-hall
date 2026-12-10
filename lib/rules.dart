@@ -156,8 +156,9 @@ class Sheet {
       add(c.fightingStyleId);
       add(c.originFeatId);
       add(background?.feat);
-    } else if (c.fightingStyleId == 'grappler') {
-      add('grappler');
+    } else {
+      if (c.fightingStyleId == 'grappler') add('grappler');
+      if (species?.originFeat == true) add(c.originFeatId);
     }
     for (final l in asiLevelsReached) {
       final choice = c.asi['$l'];
@@ -299,20 +300,30 @@ class Sheet {
 
   // ---------- Spellcasting ----------
 
-  bool get isCaster {
-    final cls = charClass;
-    if (cls == null || cls.spellAbility == null) return false;
-    return c.level >= (cls.spellStartLevel ?? 1) && spellSlots.any((s) => s > 0) ||
-        cantripsAllowed > 0;
+  /// Spellcasting from the subclass (Eldritch Knight, Arcane Trickster...)
+  /// when the class itself doesn't cast.
+  Subclass? get castingSubclass {
+    if (charClass?.spellAbility != null) return null;
+    final sc = subclass;
+    return sc?.castingAbility != null ? sc : null;
   }
 
-  String? get spellAbility => charClass?.spellAbility;
+  bool get isCaster {
+    if (spellAbility == null) return false;
+    return spellSlots.any((s) => s > 0) || cantripsAllowed > 0;
+  }
+
+  String? get spellAbility => charClass?.spellAbility ?? castingSubclass?.castingAbility;
 
   int get spellSaveDc => 8 + profBonus + (spellAbility == null ? 0 : mod(spellAbility!));
 
   int get spellAttack => profBonus + (spellAbility == null ? 0 : mod(spellAbility!));
 
-  List<int> get spellSlots => classLevel?.slots ?? const [];
+  List<int> get spellSlots {
+    final sub = castingSubclass;
+    if (sub != null) return sub.slotsByLevel[c.level] ?? const [];
+    return classLevel?.slots ?? const [];
+  }
 
   bool get pactMagic => charClass?.caster == 'pact';
 
@@ -324,10 +335,16 @@ class Sheet {
     return 0;
   }
 
-  int get cantripsAllowed => classLevel?.cantrips ?? 0;
+  int get cantripsAllowed {
+    final sub = castingSubclass;
+    if (sub != null) return sub.cantripsByLevel[c.level] ?? 0;
+    return classLevel?.cantrips ?? 0;
+  }
 
   /// How many levelled spells the character can know or prepare.
   int get spellsAllowed {
+    final sub = castingSubclass;
+    if (sub != null) return sub.knownByLevel[c.level] ?? 0;
     final lv = classLevel;
     final cls = charClass;
     if (lv == null || cls == null || cls.spellAbility == null) return 0;
@@ -335,21 +352,29 @@ class Sheet {
     if (lv.spellsKnown != null) return lv.spellsKnown!;
     if (maxSpellLevel == 0) return 0;
     final m = mod(cls.spellAbility!);
-    final n = cls.id == 'paladin' ? m + c.level ~/ 2 : m + c.level;
+    final half = cls.caster == 'half' || cls.id == 'paladin';
+    final n = half ? m + c.level ~/ 2 : m + c.level;
     return n < 1 ? 1 : n;
   }
 
   String get spellListLabel {
     final cls = charClass;
     if (cls == null) return 'Spells';
+    if (castingSubclass != null) return 'Spells known';
     if (!is2024 && cls.prepares) return 'Prepared spells';
     if (is2024) return 'Prepared spells';
     return 'Spells known';
   }
 
-  List<Spell> get classSpellList => content.spells
-      .where((s) => charClass != null && s.classes.contains(charClass!.id))
-      .toList();
+  /// The spell list this character picks from (their class's, or the
+  /// subclass's list for third casters).
+  String? get spellListId => castingSubclass?.castingList ?? charClass?.id;
+
+  List<Spell> get classSpellList {
+    final list = spellListId;
+    if (list == null) return [];
+    return content.spells.where((s) => s.classes.contains(list)).toList();
+  }
 
   List<Spell> get chosenCantrips =>
       [for (final id in c.cantrips) if (content.spellById(id) != null) content.spellById(id)!];
@@ -424,10 +449,21 @@ class Sheet {
       ];
 
   bool weaponProficient(Weapon w) {
+    String norm(String x) => x.toLowerCase().replaceAll(RegExp(r'[^a-z ]'), ' ').split(RegExp(r'\s+')).where((t) => t.isNotEmpty).map((t) => t.endsWith('s') && t.length > 3 ? t.substring(0, t.length - 1) : t).toSet().join(' ');
     final profs = charClass?.proficiencies.map((p) => p.toLowerCase()).toList() ?? [];
-    if (profs.contains('${w.category} weapons')) return true;
-    final name = w.name.toLowerCase();
-    return profs.any((p) => p.startsWith(name) || p == '${name}s' || p.contains(name));
+    if (profs.any((p) => p.startsWith(w.category) && p.contains('weapon'))) return true;
+    // Species weapon training (e.g. Dwarven Combat Training) names weapons in its text.
+    final words = norm(w.name).split(' ').toSet();
+    for (final p in profs) {
+      final pw = norm(p).split(' ').toSet();
+      if (pw.isNotEmpty && pw.length == words.length && pw.containsAll(words)) return true;
+    }
+    for (final t in allSpeciesTraits) {
+      if (t.name.toLowerCase().contains('weapon training') || t.name.toLowerCase().contains('combat training')) {
+        if (t.text.toLowerCase().contains(w.name.toLowerCase())) return true;
+      }
+    }
+    return false;
   }
 
   // ---------- Checks ----------
@@ -446,7 +482,9 @@ class Sheet {
       if (sp.abilityChoiceCount > 0 && c.speciesAbilityPicks.length != sp.abilityChoiceCount) {
         p.add('Pick ${sp.abilityChoiceCount} abilities to raise by 1 for your species.');
       }
-      if (sp.originFeat && c.originFeatId == null) p.add('Pick an Origin feat for your species.');
+      if (sp.originFeat && c.originFeatId == null) {
+        p.add(is2024 ? 'Pick an Origin feat for your species.' : 'Pick a feat for your race.');
+      }
     }
     final cls = charClass;
     if (cls == null) p.add('Pick a class.');

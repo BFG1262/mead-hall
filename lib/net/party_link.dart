@@ -29,6 +29,8 @@ Map<String, dynamic> publicView(Character c) {
     if (share['hpExact'] ?? false) ...{'hp': s.hpCurrent, 'maxHp': s.maxHp},
     if (share['hpStatus'] ?? false) 'health': s.healthStatus,
     if (share['conditions'] ?? false) 'conditions': c.conditions,
+    if ((share['conditions'] ?? false) && c.concentration != null)
+      'concentration': s.content.spellById(c.concentration!)?.name ?? '',
     if (share['spells'] ?? false) 'spells': [...s.chosenCantrips, ...s.chosenSpells].map((x) => x.name).toList(),
     if (share['slots'] ?? false)
       'slots': [for (var i = 0; i < s.spellSlots.length; i++) if (s.spellSlots[i] > 0) 'L${i + 1} ${s.slotsLeft(i + 1)}/${s.spellSlots[i]}'],

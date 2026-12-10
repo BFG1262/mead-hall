@@ -354,6 +354,9 @@ class _DmScreenState extends State<DmScreen> {
           ]),
           if (ch.conditions.isNotEmpty)
             Text('Conditions: ${ch.conditions.join(', ')}', style: const TextStyle(color: Color(0xFFFF8A8A))),
+          if (ch.concentration != null)
+            Text('Concentrating: ${s.content.spellById(ch.concentration!)?.name ?? 'a spell'}',
+                style: const TextStyle(color: Color(0xFFFFC107))),
           if (s.isCaster)
             Text('Slots: ${[for (var i = 0; i < s.spellSlots.length; i++) if (s.spellSlots[i] > 0) 'L${i + 1} ${s.slotsLeft(i + 1)}/${s.spellSlots[i]}'].join('  ')}',
                 style: const TextStyle(fontSize: 12, color: RK.grey)),

@@ -178,7 +178,7 @@ pw.Widget _mainPage(Sheet s, _Fonts f) {
             pw.Row(children: [
               pw.Expanded(child: _field(f, s.is2024 ? 'Species' : 'Race', s.speciesName)),
               pw.SizedBox(width: 8),
-              pw.Expanded(child: _field(f, 'Alignment', '')),
+              pw.Expanded(child: _field(f, 'Alignment', c.detail('alignment'))),
               pw.SizedBox(width: 8),
               pw.Expanded(child: _field(f, 'Experience points', '')),
             ]),
@@ -483,15 +483,24 @@ pw.Widget _rightColumn(Sheet s, _Fonts f) {
   ];
   final seen = <String>{};
   final unique = [for (final x in feats) if (seen.add(x) && !x.startsWith('Ability Score Improvement')) x];
-  pw.Widget blank(String label, double h) => pw.Container(
+  final c = s.c;
+  pw.Widget blank(String label, double h, String key) => pw.Container(
         margin: const pw.EdgeInsets.only(bottom: 5),
-        child: _titled(f, label, pw.SizedBox(height: h)),
+        child: _titled(
+          f,
+          label,
+          pw.SizedBox(
+            height: h,
+            child: pw.Text(_t(_cut(c.detail(key).replaceAll('\n', ' / '), (h * 5.2).round())),
+                maxLines: (h / 8).floor(), style: const pw.TextStyle(fontSize: 6.8)),
+          ),
+        ),
       );
   return pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
-    blank('Personality traits', 44),
-    blank('Ideals', 30),
-    blank('Bonds', 30),
-    blank('Flaws', 30),
+    blank('Personality traits', 44, 'personality'),
+    blank('Ideals', 30, 'ideals'),
+    blank('Bonds', 30, 'bonds'),
+    blank('Flaws', 30, 'flaws'),
     pw.Expanded(
       child: _titled(
         f,
@@ -566,18 +575,18 @@ pw.Widget _detailsPage(Sheet s, _Fonts f) {
           padding: const pw.EdgeInsets.fromLTRB(8, 6, 8, 4),
           child: pw.Column(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
             pw.Row(children: [
-              pw.Expanded(child: _field(f, 'Age', '')),
+              pw.Expanded(child: _field(f, 'Age', c.detail('age'))),
               pw.SizedBox(width: 8),
-              pw.Expanded(child: _field(f, 'Height', '')),
+              pw.Expanded(child: _field(f, 'Height', c.detail('height'))),
               pw.SizedBox(width: 8),
-              pw.Expanded(child: _field(f, 'Weight', '')),
+              pw.Expanded(child: _field(f, 'Weight', c.detail('weight'))),
             ]),
             pw.Row(children: [
-              pw.Expanded(child: _field(f, 'Eyes', '')),
+              pw.Expanded(child: _field(f, 'Eyes', c.detail('eyes'))),
               pw.SizedBox(width: 8),
-              pw.Expanded(child: _field(f, 'Skin', '')),
+              pw.Expanded(child: _field(f, 'Skin', c.detail('skin'))),
               pw.SizedBox(width: 8),
-              pw.Expanded(child: _field(f, 'Hair', '')),
+              pw.Expanded(child: _field(f, 'Hair', c.detail('hair'))),
             ]),
           ]),
         ),
@@ -588,7 +597,13 @@ pw.Widget _detailsPage(Sheet s, _Fonts f) {
       child: pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
         pw.Expanded(
           child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
-            pw.SizedBox(height: 250, child: _titled(f, 'Character appearance', pw.Container(), fill: true)),
+            pw.SizedBox(
+                height: 250,
+                child: _titled(
+                    f,
+                    'Character appearance',
+                    pw.Text(_t(_cut(c.detail('appearance'), 900)), maxLines: 24, style: const pw.TextStyle(fontSize: 7.5)),
+                    fill: true)),
             pw.SizedBox(height: 8),
             pw.Expanded(
               child: _titled(
@@ -609,7 +624,9 @@ pw.Widget _detailsPage(Sheet s, _Fonts f) {
                 f,
                 'Allies & organizations',
                 pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-                  pw.Expanded(child: pw.Container()),
+                  pw.Expanded(
+                      child: pw.Text(_t(_cut(c.detail('allies'), 700)),
+                          maxLines: 24, style: const pw.TextStyle(fontSize: 7.5))),
                   pw.SizedBox(width: 6),
                   pw.SizedBox(
                     width: 92,
@@ -650,7 +667,10 @@ pw.Widget _detailsPage(Sheet s, _Fonts f) {
               ),
             ),
             pw.SizedBox(height: 8),
-            pw.Expanded(flex: 2, child: _titled(f, 'Treasure', pw.Container(), fill: true)),
+            pw.Expanded(
+                flex: 2,
+                child: _titled(f, 'Treasure', pw.Text(_t(_cut(c.detail('treasure'), 500)), style: const pw.TextStyle(fontSize: 7.5)),
+                    fill: true)),
           ]),
         ),
       ]),

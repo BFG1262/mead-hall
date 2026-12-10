@@ -6,6 +6,7 @@ import '../widgets/game.dart';
 import '../widgets/update_banner.dart';
 import 'about_screen.dart';
 import 'character_list_screen.dart';
+import 'content_screen.dart';
 import 'dice_screen.dart';
 import 'dm/dm_screen.dart';
 
@@ -79,6 +80,12 @@ class HomeScreen extends StatelessWidget {
                       label: const Text('DICE ROLLER'),
                       onPressed: () =>
                           Navigator.push(context, MaterialPageRoute(builder: (_) => const DiceScreen())),
+                    ),
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.library_books),
+                      label: const Text('CONTENT'),
+                      onPressed: () =>
+                          Navigator.push(context, MaterialPageRoute(builder: (_) => const ContentScreen())),
                     ),
                     OutlinedButton.icon(
                       icon: const Icon(Icons.info_outline),

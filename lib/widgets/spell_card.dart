@@ -15,7 +15,9 @@ class SpellCard extends StatefulWidget {
 
   /// Spend a slot of this level. Returns false if none are left.
   final bool Function(int slotLevel) spendSlot;
-  final VoidCallback onCast;
+
+  /// Called when the spell is cast. [ritual] is true for a ritual casting.
+  final void Function(bool ritual) onCast;
 
   const SpellCard({
     super.key,
@@ -58,6 +60,17 @@ class _SpellCardState extends State<SpellCard> {
 
   String? get _heal => sp.level == 0 ? null : s.spellHeal(sp, slot ?? sp.level);
 
+  Future<void> _castRitual() async {
+    widget.onCast(true);
+    setState(() {
+      hit = null;
+      crit = false;
+      awaitingHit = false;
+      canRollEffect = false;
+      status = 'Cast as a ritual: it takes 10 minutes longer and uses no spell slot. Read the effect below and tell the DM.';
+    });
+  }
+
   Future<void> _cast() async {
     if (sp.level > 0) {
       final opts = _slotOptions;
@@ -68,7 +81,7 @@ class _SpellCardState extends State<SpellCard> {
       }
       slot = chosen;
     }
-    widget.onCast();
+    widget.onCast(false);
     setState(() {
       hit = null;
       crit = false;
@@ -143,13 +156,16 @@ class _SpellCardState extends State<SpellCard> {
         title: Text(sp.name, style: theme.textTheme.titleMedium),
         subtitle: Text([
           sp.levelLabel,
-          sp.castingTime,
+          if (sp.castingTime.toLowerCase().contains('bonus')) 'BONUS ACTION'
+          else if (sp.castingTime.toLowerCase().contains('reaction')) 'REACTION'
+          else sp.castingTime,
           sp.range,
           if (sp.attack != null) 'Attack ${signed(s.spellAttack)}',
           if (sp.save != null) '${sp.save!.toUpperCase()} save DC ${s.spellSaveDc}',
           if (_damage != null) '${_damage!} ${sp.damage?.type ?? ''}',
           if (_heal != null) 'Heals ${_heal!}',
           if (sp.concentration) 'Concentration',
+          if (sp.ritual) 'Ritual',
         ].join('  ·  ')),
         childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
         expandedCrossAxisAlignment: CrossAxisAlignment.start,
@@ -185,6 +201,12 @@ class _SpellCardState extends State<SpellCard> {
               label: Text(sp.level == 0 ? 'CAST' : 'CAST (USE SLOT)'),
               onPressed: noSlots ? null : _cast,
             ),
+            if (sp.ritual && sp.level > 0)
+              OutlinedButton.icon(
+                icon: const Icon(Icons.hourglass_bottom),
+                label: const Text('CAST AS RITUAL'),
+                onPressed: _castRitual,
+              ),
             if (awaitingHit) ...[
               FilledButton(
                   onPressed: () => setState(() {

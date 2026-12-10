@@ -34,6 +34,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   bool bonusUsed = false;
   bool reactionUsed = false;
   bool moved = false;
+  int _invVersion = 0;
 
   bool get beginner => c.beginnerMode;
   bool get realDice => c.diceMode == 'real';
@@ -175,6 +176,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
   Future<void> _changeHp(bool damage) async {
     final amount = await _askNumber(damage ? 'Take damage' : 'Heal');
     if (amount == null || amount <= 0) return;
+    final before = s.hpCurrent;
+    final maxHp = s.maxHp;
+    var overflow = 0;
     _update(() {
       if (damage) {
         var left = amount;
@@ -183,7 +187,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
           c.hpTemp -= used;
           left -= used;
         }
-        final hp = s.hpCurrent - left;
+        if (before == 0 && left > 0) {
+          c.deathFailures += 1;
+        }
+        final hp = before - left;
+        if (hp < 0) overflow = -hp;
         c.hpCurrent = hp < 0 ? 0 : hp;
       } else {
         final hp = s.hpCurrent + amount;
@@ -194,6 +202,118 @@ class _DashboardScreenState extends State<DashboardScreen> {
         }
       }
     });
+    if (!damage || !mounted) return;
+    if (before == 0 && c.hpTemp == 0) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('Damage while you\'re down counts as a failed death save (${c.deathFailures} of 3).'),
+        action: SnackBarAction(
+          label: 'IT WAS A CRITICAL HIT',
+          onPressed: () => _update(() => c.deathFailures += 1),
+        ),
+      ));
+      return;
+    }
+    if (before > 0 && s.hpCurrent == 0) {
+      if (overflow >= maxHp) {
+        _snack('Massive damage: the damage left over after 0 HP ($overflow) is at least your hit point maximum. '
+            'Your hero dies outright.');
+      } else {
+        _snack(beginner
+            ? 'You drop to 0 HP and fall unconscious. Roll a death save on each of your turns.'
+            : 'Down at 0 HP.');
+      }
+      if (c.concentration != null) _update(() => c.concentration = null);
+      return;
+    }
+    if (c.concentration != null && s.hpCurrent > 0) await _concentrationSave(amount);
+  }
+
+  String _spellName(String id) => s.content.spellById(id)?.name ?? 'your spell';
+
+  Future<void> _concentrationSave(int damage) async {
+    var dc = damage ~/ 2;
+    if (dc < 10) dc = 10;
+    if (s.is2024 && dc > 30) dc = 30;
+    final name = _spellName(c.concentration!);
+    final r = await _roll('Concentration (DC $dc)', _d20(s.save('con')),
+        help: 'You took damage while concentrating on $name. Make a Constitution saving throw: '
+            '$dc or higher keeps the spell going.');
+    if (r == null || !mounted) return;
+    if (r.total >= dc) {
+      _snack('You keep your focus. $name continues.');
+    } else {
+      _update(() => c.concentration = null);
+      _snack('Concentration broken. $name ends.');
+    }
+  }
+
+  void _onCast(Spell sp, {bool ritual = false}) {
+    final t = sp.castingTime.toLowerCase();
+    setState(() {
+      if (t.contains('bonus')) {
+        bonusUsed = true;
+      } else if (t.contains('reaction')) {
+        reactionUsed = true;
+      } else if (t.contains('action') && !ritual) {
+        actionUsed = true;
+      }
+    });
+    if (sp.concentration) {
+      final old = c.concentration;
+      _update(() => c.concentration = sp.id);
+      if (old != null && old != sp.id) {
+        _snack('You stop concentrating on ${_spellName(old)} and now concentrate on ${sp.name}.');
+      }
+    }
+  }
+
+  // ---------- Hit dice ----------
+
+  int get _hitDiceLeft {
+    final left = c.level - c.hitDiceUsed;
+    return left < 0 ? 0 : left;
+  }
+
+  Future<void> _spendHitDie() async {
+    if (_hitDiceLeft <= 0) {
+      _snack('No Hit Dice left. They come back on a long rest.');
+      return;
+    }
+    final con = s.mod('con');
+    final r = await _roll('Hit Die', '1d${s.hitDie}${con == 0 ? '' : signed(con)}', adv: false,
+        help: 'Roll your Hit Die and add your Constitution modifier. You heal that much.');
+    if (r == null) return;
+    final heal = r.total < 0 ? 0 : r.total;
+    _update(() {
+      c.hitDiceUsed += 1;
+      final hp = s.hpCurrent + heal;
+      c.hpCurrent = hp > s.maxHp ? s.maxHp : hp;
+      if (c.hpCurrent! > 0) {
+        c.deathSuccesses = 0;
+        c.deathFailures = 0;
+      }
+    });
+    _snack('You heal $heal. ${_hitDiceLeft} Hit ${_hitDiceLeft == 1 ? 'Die' : 'Dice'} left.');
+  }
+
+  Future<void> _offerHitDice() async {
+    while (mounted && _hitDiceLeft > 0 && s.hpCurrent < s.maxHp) {
+      final go = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('SPEND HIT DICE?'),
+          content: Text('HP ${s.hpCurrent} of ${s.maxHp}. You have $_hitDiceLeft d${s.hitDie} Hit '
+              '${_hitDiceLeft == 1 ? 'Die' : 'Dice'} left.\n\n'
+              'Each one you spend heals d${s.hitDie} ${signed(s.mod('con'))}. Spent dice come back on a long rest.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('DONE')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('SPEND ONE')),
+          ],
+        ),
+      );
+      if (go != true) return;
+      await _spendHitDie();
+    }
   }
 
   Future<void> _deathSave() async {
@@ -234,8 +354,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
       });
       if (s.pactMagic) c.slotsUsed = List.filled(9, 0);
     });
-    _snack('Short rest done. Short-rest abilities recovered${s.pactMagic ? ' and Pact Magic slots restored' : ''}. '
-        'Spend Hit Dice (d${s.hitDie} + Con) with the Heal button if you need HP.');
+    _snack('Short rest done. Short-rest abilities recovered${s.pactMagic ? ' and Pact Magic slots restored' : ''}.');
+    _offerHitDice();
   }
 
   void _longRest() {
@@ -247,9 +367,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
       c.raging = false;
       c.deathSuccesses = 0;
       c.deathFailures = 0;
+      c.concentration = null;
+      if (s.is2024) {
+        c.hitDiceUsed = 0;
+      } else {
+        var back = c.level ~/ 2;
+        if (back < 1) back = 1;
+        c.hitDiceUsed = c.hitDiceUsed - back < 0 ? 0 : c.hitDiceUsed - back;
+      }
       if (s.hasTrait('Resourceful')) c.heroicInspiration = true;
     });
-    _snack('Long rest done. HP, spell slots and all abilities are back to full.');
+    _snack('Long rest done. HP, spell slots and abilities are back to full'
+        '${s.is2024 ? ', and all Hit Dice.' : '. You get back half your Hit Dice.'}');
   }
 
   void _newTurn() => setState(() {
@@ -391,6 +520,28 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 },
                 child: const Text('TEMP')),
           ]),
+          const SizedBox(height: 6),
+          Row(children: [
+            Text('Hit Dice  ', style: const TextStyle(fontFamily: titleFont, fontWeight: FontWeight.w700)),
+            Text('$_hitDiceLeft of ${c.level}  (d${sh.hitDie})'),
+            const Spacer(),
+            TextButton(
+              onPressed: _hitDiceLeft > 0 ? _spendHitDie : null,
+              child: const Text('SPEND'),
+            ),
+          ]),
+          if (beginner) _hint('Spend Hit Dice during a short rest to heal.'),
+          FilterChip(
+            avatar: Icon(c.heroicInspiration ? Icons.star : Icons.star_border,
+                size: 16, color: c.heroicInspiration ? RK.red : RK.grey),
+            label: Text(sh.is2024 ? 'Heroic Inspiration' : 'Inspiration'),
+            selected: c.heroicInspiration,
+            showCheckmark: false,
+            tooltip: sh.is2024
+                ? 'Spend it to reroll any one die right after you roll it.'
+                : 'The DM gives Inspiration. Spend it for Advantage on an attack, save or check.',
+            onSelected: (v) => _update(() => c.heroicInspiration = v),
+          ),
           if (hp == 0) ...[
             const SizedBox(height: 8),
             Text(beginner ? 'You\'re down! Roll a death save each turn.' : 'Down',
@@ -539,6 +690,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ]),
         ]),
       ),
+      if (c.concentration != null)
+        GamePanel(
+          highlight: true,
+          title: 'Concentrating',
+          trailing: TextButton(
+            onPressed: () => _update(() => c.concentration = null),
+            child: const Text('END IT'),
+          ),
+          child: Text(beginner
+              ? '${_spellName(c.concentration!)}. Taking damage means a Constitution save to keep it going, '
+                  'and casting another concentration spell ends it.'
+              : _spellName(c.concentration!)),
+        ),
       if (c.conditions.isNotEmpty)
         GamePanel(
           highlight: true,
@@ -585,14 +749,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   ),
               ]),
             ],
-            if (s.hasTrait('Resourceful'))
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Heroic Inspiration'),
-                subtitle: const Text('Spend it to reroll any die right after you roll it.'),
-                value: c.heroicInspiration,
-                onChanged: (v) => _update(() => c.heroicInspiration = v),
-              ),
           ]),
         ),
       GamePanel(
@@ -645,7 +801,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 beginner: beginner,
                 realDice: realDice,
                 spendSlot: _spendSlot,
-                onCast: () => setState(() => actionUsed = true),
+                onCast: (ritual) => _onCast(sp, ritual: ritual),
               ),
           ]),
         ),
@@ -805,7 +961,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 beginner: beginner,
                 realDice: realDice,
                 spendSlot: _spendSlot,
-                onCast: () => setState(() => actionUsed = true),
+                onCast: (ritual) => _onCast(sp, ritual: ritual),
               ),
           ]),
         ),
@@ -821,7 +977,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 beginner: beginner,
                 realDice: realDice,
                 spendSlot: _spendSlot,
-                onCast: () => setState(() => actionUsed = true),
+                onCast: (ritual) => _onCast(sp, ritual: ritual),
               ),
           ]),
         ),
@@ -890,7 +1046,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
       ),
       GamePanel(
         title: 'Inventory',
+        trailing: TextButton.icon(
+          onPressed: _gearCatalog,
+          icon: const Icon(Icons.add_shopping_cart),
+          label: const Text('ADD FROM CATALOG'),
+        ),
         child: TextFormField(
+          key: ValueKey('inv-$_invVersion'),
           initialValue: c.inventory,
           maxLines: 12,
           decoration: const InputDecoration(hintText: 'Rope, torches, potions, loot...'),
@@ -902,6 +1064,101 @@ class _DashboardScreenState extends State<DashboardScreen> {
         ),
       ),
     ];
+  }
+
+  /// Gold value of a cost like "15 gp", "5 sp" or "2 cp" (rounded up to whole gp).
+  int? _costGp(String cost) {
+    final m = RegExp(r'([\d,.]+)\s*(cp|sp|ep|gp|pp)', caseSensitive: false).firstMatch(cost);
+    if (m == null) return null;
+    final n = double.tryParse(m.group(1)!.replaceAll(',', ''));
+    if (n == null) return null;
+    final per = {'cp': 0.01, 'sp': 0.1, 'ep': 0.5, 'gp': 1.0, 'pp': 10.0}[m.group(2)!.toLowerCase()]!;
+    return (n * per).ceil();
+  }
+
+  Future<void> _gearCatalog() async {
+    final items = s.content.items;
+    var query = '';
+    var pay = false;
+    final picked = await showDialog<GearItem>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialog) {
+          final q = query.toLowerCase();
+          final shown = items
+              .where((i) => q.isEmpty || i.name.toLowerCase().contains(q) || i.category.toLowerCase().contains(q))
+              .take(150)
+              .toList();
+          return AlertDialog(
+            title: const Text('ADD GEAR'),
+            content: SizedBox(
+              width: 560,
+              height: 520,
+              child: Column(children: [
+                TextField(
+                  autofocus: true,
+                  decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Search gear, tools, packs, magic items'),
+                  onChanged: (v) => setDialog(() => query = v),
+                ),
+                SwitchListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  title: Text('Pay for it from my gold (${c.gold} gp)'),
+                  value: pay,
+                  onChanged: (v) => setDialog(() => pay = v),
+                ),
+                Expanded(
+                  child: ListView(children: [
+                    for (final i in shown)
+                      ListTile(
+                        dense: true,
+                        title: Text(i.name),
+                        subtitle: Text([
+                          i.category,
+                          if (i.cost.isNotEmpty) i.cost,
+                          if (i.rarity.isNotEmpty) i.rarity,
+                          if (!i.source.startsWith('SRD')) i.source,
+                        ].join(' · ')),
+                        trailing: i.text.isEmpty
+                            ? null
+                            : IconButton(
+                                tooltip: 'Read about it',
+                                icon: const Icon(Icons.info_outline),
+                                onPressed: () => showDialog<void>(
+                                  context: ctx,
+                                  builder: (c2) => AlertDialog(
+                                    title: Text(i.name),
+                                    content: SingleChildScrollView(child: Text(i.text.replaceAll('**', ''))),
+                                    actions: [
+                                      TextButton(onPressed: () => Navigator.pop(c2), child: const Text('CLOSE')),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                        onTap: () => Navigator.pop(ctx, i),
+                      ),
+                  ]),
+                ),
+              ]),
+            ),
+            actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('CLOSE'))],
+          );
+        },
+      ),
+    );
+    if (picked == null) return;
+    final price = pay ? _costGp(picked.cost) : null;
+    if (price != null && price > c.gold) {
+      _snack('Not enough gold for ${picked.name} (${picked.cost}).');
+      return;
+    }
+    _update(() {
+      final inv = c.inventory.trimRight();
+      c.inventory = inv.isEmpty ? picked.name : '$inv\n${picked.name}';
+      if (price != null) c.gold -= price;
+      _invVersion++;
+    });
+    _snack('Added ${picked.name}${price != null ? ' for $price gp' : ''}.');
   }
 
   // ---------- Notes tab ----------
