@@ -135,7 +135,12 @@ class PlayerViewApp extends StatelessWidget {
   const PlayerViewApp({super.key, required this.stateFile});
 
   @override
-  Widget build(BuildContext context) => MaterialApp(
+  Widget build(BuildContext context) {
+    FxCenter.tvWindow = true;
+    return _app();
+  }
+
+  Widget _app() => MaterialApp(
         title: 'Mead Hall - Player view',
         debugShowCheckedModeBanner: false,
         theme: buildTheme(),
@@ -180,7 +185,11 @@ class _PlayerViewState extends State<_PlayerView> {
     super.dispose();
   }
 
+  int _checks = 0;
+
   void _checkFeed() {
+    // Pick up the DM's switches now and then.
+    if (_checks++ % 10 == 0) FxCenter.load(force: true);
     try {
       final f = File(widget.stateFile.replaceAll('player-view.json', 'player-feed.json'));
       if (!f.existsSync()) return;

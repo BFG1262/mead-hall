@@ -2,6 +2,8 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 
+import '../fx/fx.dart';
+
 import '../theme.dart';
 import 'battle.dart';
 
@@ -87,6 +89,7 @@ class _BattleMapViewState extends State<BattleMapView> with SingleTickerProvider
     }
     _droppedId = null;
     _last = now;
+    if (!FxCenter.animationsOn) moving.clear();
     if (moving.isNotEmpty) {
       _from.removeWhere((k, _) => !moving.contains(k));
       _to.removeWhere((k, _) => !moving.contains(k));

@@ -203,6 +203,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
         if (go == true) await _roll(label, _d20(mod));
       case 'fx':
         FxCenter.play(Fx.fromJson(msg));
+      case 'fxTable':
+        FxCenter.applyTable(msg);
       case 'feed':
         final text = '${msg['text']}';
         ScaffoldMessenger.of(context).hideCurrentSnackBar();
@@ -212,9 +214,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
           behavior: SnackBarBehavior.floating,
         ));
       case 'kicked':
+        FxCenter.clearTable();
         _snack('The DM took ${c.name} back. You are no longer in the game.');
         setState(() {});
       case 'disconnected':
+        FxCenter.clearTable();
         _snack('Lost the connection to the DM.');
         setState(() {});
     }

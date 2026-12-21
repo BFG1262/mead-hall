@@ -75,7 +75,17 @@ class _DmScreenState extends State<DmScreen> with SingleTickerProviderStateMixin
 
   int _knownPlayers = 0;
 
+  void _sendFxTable([String? to]) {
+    final msg = {'type': 'fxTable', ...FxCenter.dmTable.value.toJson()};
+    if (to != null) {
+      host?.sendTo(to, msg);
+    } else {
+      host?.sendToAll(msg);
+    }
+  }
+
   void _wireHost(PartyHost h) {
+    FxCenter.onTableChanged = (_) => _sendFxTable();
     h.changes.removeListener(_hostChanged);
     h.changes.addListener(_hostChanged);
     h.onPlayerRoll = _playerRolled;
@@ -122,6 +132,7 @@ class _DmScreenState extends State<DmScreen> with SingleTickerProviderStateMixin
       }
       camp.addLog('note', '${ch.name} joined the game.');
     });
+    Future<void>.delayed(const Duration(milliseconds: 300), () => _sendFxTable(ch.id));
     // Side quest rewards that were waiting for this hero.
     final p = camp.pending.remove(ch.id);
     if (p != null) {
@@ -1136,7 +1147,7 @@ class _DmScreenState extends State<DmScreen> with SingleTickerProviderStateMixin
               label: Text('LIVE ${addresses.isEmpty ? '' : addresses.first}:${host!.port} · '
                   '${host!.players.length} PLAYERS · STOP'),
             ),
-          const FxSettingsButton(),
+          const FxSettingsButton(dm: true),
           FilledButton.tonalIcon(onPressed: _endSession, icon: const Icon(Icons.nightlight_round), label: const Text('END SESSION')),
           PopupMenuButton<String>(
             tooltip: 'Sessions',

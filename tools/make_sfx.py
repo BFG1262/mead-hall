@@ -185,10 +185,55 @@ def dice():
     return out
 
 
+def land():
+    return mix(thump(0.45, 140, 40, 7) * 1.2, lowpass(noise(0.12), 2500) * env(int(SR * 0.12), 0.001, curve=9) * 0.6)
+
+
+def throw():
+    out = whoosh(0.35, 500, 2500, 1.8) * 0.5
+    clacks = np.zeros(int(SR * 0.9))
+    for st in (0.25, 0.37, 0.46, 0.53, 0.6, 0.66, 0.71, 0.75):
+        i = int(SR * st)
+        c = highpass(noise(0.025), 1500) * env(int(SR * 0.025), 0.0005, curve=10)
+        clacks[i:i + len(c)] += c * rng.uniform(0.4, 0.9) * (1.1 - st)
+    return mix(out, clacks)
+
+
+def nat20():
+    # a bright brass-like major chord that swells, with sparkle
+    x = t(1.8)
+    out = np.zeros(len(x))
+    for f, d in ((523.25, 0.0), (659.25, 0.06), (783.99, 0.12), (1046.5, 0.18)):
+        st = int(SR * d)
+        xx = x[:len(x) - st]
+        tone = sum(np.sin(2 * np.pi * f * h * xx) / h ** 1.2 for h in range(1, 7))
+        tone *= np.clip(xx / 0.05, 0, 1) * np.exp(-xx * 1.4) * (1 + 0.08 * np.sin(2 * np.pi * 5 * xx))
+        out[st:] += tone
+    sparkle = highpass(noise(1.8), 5000) * env(len(x), 0.1, curve=2.5) * 0.25
+    return mix(out, sparkle, thump(0.5, 180, 50) * 0.8)
+
+
+def nat1():
+    # a sad trombone-ish fall: two short notes and a long sliding one
+    out = np.zeros(int(SR * 1.8))
+    def note(f0, f1, dur):
+        xx = t(dur)
+        f = np.linspace(f0, f1, len(xx))
+        ph = 2 * np.pi * np.cumsum(f) / SR
+        tone = sum(np.sin(h * ph) / h for h in range(1, 6)) * (1 + 0.2 * np.sin(2 * np.pi * 5.5 * xx))
+        return tone * np.clip(xx / 0.03, 0, 1) * np.clip((dur - xx) / 0.08, 0, 1)
+    for st, f0, f1, d in ((0.0, 311, 311, 0.25), (0.3, 294, 294, 0.25), (0.6, 277, 196, 1.0)):
+        n = note(f0, f1, d)
+        i = int(SR * st)
+        out[i:i + len(n)] += n[:len(out) - i]
+    return lowpass(out, 2500)
+
+
 if __name__ == '__main__':
     os.makedirs(OUT, exist_ok=True)
     for name, fn in [('claws', claws), ('hit', hit), ('crit', crit), ('heal', heal), ('miss', miss), ('down', down),
                      ('fire', fire), ('cold', cold), ('lightning', lightning), ('magic', magic),
-                     ('necrotic', necrotic), ('dice', dice)]:
+                     ('necrotic', necrotic), ('dice', dice), ('land', land), ('throw', throw),
+                     ('nat20', nat20), ('nat1', nat1)]:
         save(name, fn())
         print(name)
