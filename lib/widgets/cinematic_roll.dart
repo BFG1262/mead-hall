@@ -431,7 +431,8 @@ mixin _DiceDrawing {
     }
   }
 
-  void _text(Canvas canvas, Size size, String s, Offset center, double fontSize, Color colour, double alpha, {Color? glow}) {
+  void _text(Canvas canvas, Size size, String s, Offset center, double fontSize, Color colour, double alpha,
+      {Color? glow, double? maxWidth}) {
     if (alpha <= 0 || fontSize <= 1) return;
     final tp = TextPainter(
       text: TextSpan(
@@ -449,7 +450,7 @@ mixin _DiceDrawing {
       ),
       textAlign: TextAlign.center,
       textDirection: TextDirection.ltr,
-    )..layout(maxWidth: size.width * 0.9);
+    )..layout(maxWidth: maxWidth ?? size.width * 0.9);
     tp.paint(canvas, center - Offset(tp.width / 2, tp.height / 2));
   }
 
@@ -614,7 +615,7 @@ class _MultiPainter extends CustomPainter with _DiceDrawing {
               ? const Color(0xFF9E9E9E)
               : const Color(0xFFFF5252);
 
-      _text(canvas, size, e.label, Offset(x, top), base * 0.32, Colors.white70, out);
+      _text(canvas, size, e.label, Offset(x, top), min(base * 0.32, 20), Colors.white70, out, maxWidth: colW * 0.9);
 
       if (t < land) {
         final p = Curves.easeOutCubic.transform((t / land).clamp(0.0, 1.0));
@@ -646,12 +647,13 @@ class _MultiPainter extends CustomPainter with _DiceDrawing {
       if (verdict != null) {
         final q = Curves.elasticOut.transform(((after - 0.04) / 0.25).clamp(0.0, 1.0));
         _text(canvas, size, verdict == 'CRIT' ? 'CRITICAL!' : verdict, Offset(x, rest.dy + base * 2.55),
-            base * 0.42 * q, good ? (verdict == 'CRIT' ? _gold : const Color(0xFF69F0AE)) : const Color(0xFFBDBDBD), out,
-            glow: good ? accent : null);
+            min(base * 0.42, 30) * q, good ? (verdict == 'CRIT' ? _gold : const Color(0xFF69F0AE)) : const Color(0xFFBDBDBD), out,
+            glow: good ? accent : null, maxWidth: colW * 0.95);
       }
       if (e.detail != null) {
-        _text(canvas, size, e.detail!, Offset(x, rest.dy + base * 3.15), base * 0.3, Colors.white70,
-            out * ((after - 0.1) / 0.2).clamp(0.0, 1.0));
+        _text(canvas, size, e.detail!, Offset(x, rest.dy + base * 3.15), min(base * 0.3, 18), Colors.white70,
+            out * ((after - 0.1) / 0.2).clamp(0.0, 1.0),
+            maxWidth: colW * 0.9);
       }
     }
   }
