@@ -53,43 +53,105 @@ class Fx {
   }
 }
 
+/// This PC's choices.
+class FxSettings {
+  final bool sound, visuals, animations, cinematic;
+  final double volume;
+  const FxSettings({this.sound = true, this.visuals = true, this.animations = true, this.cinematic = true, this.volume = 0.8});
+
+  FxSettings copyWith({bool? sound, bool? visuals, bool? animations, bool? cinematic, double? volume}) => FxSettings(
+        sound: sound ?? this.sound,
+        visuals: visuals ?? this.visuals,
+        animations: animations ?? this.animations,
+        cinematic: cinematic ?? this.cinematic,
+        volume: volume ?? this.volume,
+      );
+
+  Map<String, dynamic> toJson() =>
+      {'sound': sound, 'visuals': visuals, 'animations': animations, 'cinematic': cinematic, 'volume': volume};
+
+  factory FxSettings.fromJson(Map<String, dynamic>? j) => j == null
+      ? const FxSettings()
+      : FxSettings(
+          sound: (j['sound'] as bool?) ?? true,
+          visuals: (j['visuals'] as bool?) ?? true,
+          animations: (j['animations'] as bool?) ?? true,
+          cinematic: (j['cinematic'] as bool?) ?? true,
+          volume: (j['volume'] as num?)?.toDouble() ?? 0.8,
+        );
+}
+
 /// Plays effects and sounds, and remembers whether they're switched on.
+/// Each PC has its own switches; the DM can also switch things off for the whole table.
 class FxCenter {
   static final events = StreamController<Fx>.broadcast();
-  static final settings = ValueNotifier<({bool sound, bool visuals, double volume})>(
-      (sound: true, visuals: true, volume: 0.8));
+
+  /// This PC's switches.
+  static final settings = ValueNotifier<FxSettings>(const FxSettings());
+
+  /// Limits the DM has put on this PC (players) or on the TV window. The DM's own screen has none.
+  static final table = ValueNotifier<FxSettings>(const FxSettings());
+
+  /// On the DM's PC: the switches the DM chose for the whole table (saved, sent to players, used by the TV).
+  static final dmTable = ValueNotifier<FxSettings>(const FxSettings());
+
+  /// This process is the TV window: it follows the DM's table switches.
+  static bool tvWindow = false;
+
+  /// Called when the DM changes the table switches (the DM screen sends them to the players).
+  static void Function(FxSettings t)? onTableChanged;
+
   static bool _loaded = false;
 
   static bool get _testing => Platform.environment.containsKey('FLUTTER_TEST');
 
+  static bool get soundOn => settings.value.sound && table.value.sound;
+  static bool get visualsOn => settings.value.visuals && table.value.visuals;
+  static bool get animationsOn => settings.value.animations && table.value.animations;
+  static bool get cinematicOn => animationsOn && settings.value.cinematic && table.value.cinematic;
+
   static Future<File> _file() async => File('${(await Storage.base()).path}${Platform.pathSeparator}fx-settings.json');
 
-  static Future<void> load() async {
-    if (_loaded) return;
+  static Future<void> load({bool force = false}) async {
+    if (_loaded && !force) return;
     _loaded = true;
     try {
       final f = await _file();
       if (!await f.exists()) return;
       final j = jsonDecode(await f.readAsString()) as Map<String, dynamic>;
-      settings.value = (
-        sound: (j['sound'] as bool?) ?? true,
-        visuals: (j['visuals'] as bool?) ?? true,
-        volume: (j['volume'] as num?)?.toDouble() ?? 0.8,
-      );
+      settings.value = FxSettings.fromJson(j);
+      dmTable.value = FxSettings.fromJson(j['table'] as Map<String, dynamic>?);
+      if (tvWindow) table.value = dmTable.value;
     } catch (_) {}
   }
 
-  static Future<void> set({bool? sound, bool? visuals, double? volume}) async {
-    final s = settings.value;
-    settings.value = (sound: sound ?? s.sound, visuals: visuals ?? s.visuals, volume: volume ?? s.volume);
+  static Future<void> _save() async {
     try {
-      await (await _file()).writeAsString(jsonEncode(
-          {'sound': settings.value.sound, 'visuals': settings.value.visuals, 'volume': settings.value.volume}));
+      await (await _file()).writeAsString(jsonEncode({...settings.value.toJson(), 'table': dmTable.value.toJson()}));
     } catch (_) {}
   }
+
+  static Future<void> set({bool? sound, bool? visuals, bool? animations, bool? cinematic, double? volume}) async {
+    settings.value = settings.value
+        .copyWith(sound: sound, visuals: visuals, animations: animations, cinematic: cinematic, volume: volume);
+    await _save();
+  }
+
+  /// The DM's switches for the whole table.
+  static Future<void> setTable({bool? sound, bool? visuals, bool? animations, bool? cinematic}) async {
+    dmTable.value = dmTable.value.copyWith(sound: sound, visuals: visuals, animations: animations, cinematic: cinematic);
+    onTableChanged?.call(dmTable.value);
+    await _save();
+  }
+
+  /// A player's PC receiving the DM's switches (not saved: they last while connected).
+  static void applyTable(Map<String, dynamic> j) => table.value = FxSettings.fromJson(j);
+
+  /// Back to no table limits (a player leaving the game).
+  static void clearTable() => table.value = const FxSettings();
 
   static void play(Fx fx) {
-    if (settings.value.visuals) events.add(fx);
+    if (visualsOn) events.add(fx);
     sound(soundFor(fx), quieter: fx.strength < 1);
   }
 
@@ -121,7 +183,7 @@ class FxCenter {
   /// Plays assets/sfx/<name>.wav. Several can overlap.
   static Future<void> sound(String name, {bool quieter = false}) async {
     final s = settings.value;
-    if (!s.sound || _testing) return;
+    if (!soundOn || _testing) return;
     try {
       if (_players.isEmpty) {
         for (var i = 0; i < 4; i++) {
@@ -137,31 +199,68 @@ class FxCenter {
   }
 }
 
-/// A speaker button that switches sound and screen effects on and off.
+/// A speaker button with this PC's switches (and, for the DM, the whole table's).
 class FxSettingsButton extends StatelessWidget {
-  const FxSettingsButton({super.key});
+  /// Show the "whole table" switches too.
+  final bool dm;
+  const FxSettingsButton({super.key, this.dm = false});
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder(
-      valueListenable: FxCenter.settings,
-      builder: (context, s, _) => PopupMenuButton<String>(
-        tooltip: 'Sound and effects',
-        icon: Icon(s.sound ? Icons.volume_up : Icons.volume_off),
-        onSelected: (v) {
-          if (v == 'sound') FxCenter.set(sound: !s.sound);
-          if (v == 'visuals') FxCenter.set(visuals: !s.visuals);
-          if (v == 'test') FxCenter.play(Fx('hit', type: 'slashing', amount: 7));
-          if (v == 'testheal') FxCenter.play(Fx('heal', amount: 9));
-        },
-        itemBuilder: (_) => [
-          CheckedPopupMenuItem(value: 'sound', checked: s.sound, child: const Text('Sound effects')),
-          CheckedPopupMenuItem(value: 'visuals', checked: s.visuals, child: const Text('Screen effects')),
-          const PopupMenuDivider(),
-          const PopupMenuItem(value: 'test', child: Text('Try a hit')),
-          const PopupMenuItem(value: 'testheal', child: Text('Try a heal')),
-        ],
-      ),
+    return ListenableBuilder(
+      listenable: Listenable.merge([FxCenter.settings, FxCenter.table, FxCenter.dmTable]),
+      builder: (context, _) {
+        final s = FxCenter.settings.value, tb = FxCenter.dmTable.value, lim = FxCenter.table.value;
+        final limited = !lim.sound || !lim.visuals || !lim.animations || !lim.cinematic;
+        return PopupMenuButton<String>(
+          tooltip: 'Sound, effects and animations',
+          icon: Icon(FxCenter.soundOn ? Icons.volume_up : Icons.volume_off),
+          onSelected: (v) {
+            switch (v) {
+              case 'sound':
+                FxCenter.set(sound: !s.sound);
+              case 'visuals':
+                FxCenter.set(visuals: !s.visuals);
+              case 'animations':
+                FxCenter.set(animations: !s.animations);
+              case 'cinematic':
+                FxCenter.set(cinematic: !s.cinematic);
+              case 't-sound':
+                FxCenter.setTable(sound: !tb.sound);
+              case 't-visuals':
+                FxCenter.setTable(visuals: !tb.visuals);
+              case 't-animations':
+                FxCenter.setTable(animations: !tb.animations);
+              case 't-cinematic':
+                FxCenter.setTable(cinematic: !tb.cinematic);
+              case 'test':
+                FxCenter.play(Fx('hit', type: 'slashing', amount: 7));
+              case 'testheal':
+                FxCenter.play(Fx('heal', amount: 9));
+            }
+          },
+          itemBuilder: (_) => [
+            const PopupMenuItem(enabled: false, child: Text('ON THIS PC')),
+            CheckedPopupMenuItem(value: 'sound', checked: s.sound, child: const Text('Sound effects')),
+            CheckedPopupMenuItem(value: 'visuals', checked: s.visuals, child: const Text('Screen effects (claws, glows)')),
+            CheckedPopupMenuItem(
+                value: 'animations', checked: s.animations, child: const Text('Animations (dice, sliding tokens, shake)')),
+            CheckedPopupMenuItem(value: 'cinematic', checked: s.cinematic, child: const Text('Cinematic dice rolls')),
+            if (dm) ...[
+              const PopupMenuDivider(),
+              const PopupMenuItem(enabled: false, child: Text('FOR THE WHOLE TABLE (PLAYERS AND TV)')),
+              CheckedPopupMenuItem(value: 't-sound', checked: tb.sound, child: const Text('Sound effects')),
+              CheckedPopupMenuItem(value: 't-visuals', checked: tb.visuals, child: const Text('Screen effects')),
+              CheckedPopupMenuItem(value: 't-animations', checked: tb.animations, child: const Text('Animations')),
+              CheckedPopupMenuItem(value: 't-cinematic', checked: tb.cinematic, child: const Text('Cinematic dice rolls')),
+            ] else if (limited)
+              const PopupMenuItem(enabled: false, child: Text('The DM has switched some of these off for the table.')),
+            const PopupMenuDivider(),
+            const PopupMenuItem(value: 'test', child: Text('Try a hit')),
+            const PopupMenuItem(value: 'testheal', child: Text('Try a heal')),
+          ],
+        );
+      },
     );
   }
 }
@@ -255,6 +354,7 @@ class _FxOverlayState extends State<FxOverlay> with TickerProviderStateMixin {
 
   Offset get _shake {
     var dx = 0.0, dy = 0.0;
+    if (!FxCenter.animationsOn) return Offset.zero;
     for (final r in running) {
       final k = r.fx.kind;
       final heavy = k == 'crit' || k == 'down' || r.fx.type == 'bludgeoning' || r.fx.type == 'thunder';

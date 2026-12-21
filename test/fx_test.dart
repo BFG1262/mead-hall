@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mead_hall/dice.dart';
 import 'package:mead_hall/fx/fx.dart';
+import 'package:mead_hall/widgets/cinematic_roll.dart';
 
 void main() {
   Future<void> frame(WidgetTester t, String name, Fx fx, double at) async {
@@ -37,4 +39,57 @@ void main() {
     final again = Fx.fromJson(Fx('crit', type: 'cold', amount: 7, seed: 9).toJson());
     expect((again.kind, again.type, again.amount, again.seed), ('crit', 'cold', 7, 9));
   });
+
+  Future<void> roll(WidgetTester t, String name, RollResult r, double at, {bool tumble = true}) async {
+    await t.binding.setSurfaceSize(const Size(1280, 800));
+    await t.pumpWidget(MaterialApp(
+      debugShowCheckedModeBanner: false,
+      home: Scaffold(
+        backgroundColor: const Color(0xFF16161A),
+        body: Stack(children: [
+          const Center(child: Text('Mead Hall', style: TextStyle(color: Colors.white24, fontSize: 40))),
+          Positioned.fill(child: CinematicRoll(result: r, tumble: tumble, frozenAt: at)),
+        ]),
+      ),
+    ));
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/dice-$name.png'));
+  }
+
+  RollResult d20(int v, {List<int> pair = const [], int mod = 5}) => RollResult(
+      label: 'Torvald: Greatsword attack',
+      expr: '1d20+$mod',
+      sides: const [20],
+      values: [v],
+      modifier: mod,
+      realDice: false,
+      advantage: pair.isEmpty ? Advantage.none : Advantage.advantage,
+      d20Pair: pair);
+
+  testWidgets('dice tumbling', (t) => roll(t, 'tumbling', d20(14), 0.25));
+  testWidgets('dice landed', (t) => roll(t, 'landed', d20(14), 0.6));
+  testWidgets('natural 20', (t) => roll(t, 'nat20', d20(20), 0.6));
+  testWidgets('natural 1', (t) => roll(t, 'nat1', d20(1), 0.6));
+  testWidgets('advantage', (t) => roll(t, 'advantage', d20(17, pair: [6, 17]), 0.65));
+  testWidgets('fireball', (t) => roll(
+      t,
+      'fireball',
+      RollResult(
+          label: 'Ithrael: Fireball damage',
+          expr: '8d6',
+          sides: const [6, 6, 6, 6, 6, 6, 6, 6],
+          values: const [3, 6, 2, 5, 4, 6, 1, 5],
+          modifier: 0,
+          realDice: false),
+      0.6));
+  testWidgets('fireball in flight', (t) => roll(
+      t,
+      'fireball-flight',
+      RollResult(
+          label: 'Ithrael: Fireball damage',
+          expr: '8d6',
+          sides: const [6, 6, 6, 6, 6, 6, 6, 6],
+          values: const [3, 6, 2, 5, 4, 6, 1, 5],
+          modifier: 0,
+          realDice: false),
+      0.3));
 }

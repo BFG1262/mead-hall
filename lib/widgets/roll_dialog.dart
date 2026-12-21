@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 
 import '../fx/fx.dart';
+import 'cinematic_roll.dart';
 import 'package:flutter/services.dart';
 
 import '../dice.dart';
@@ -87,8 +88,27 @@ class _RollDialogState extends State<_RollDialog> {
     super.dispose();
   }
 
-  void _rollApp() {
+  Future<void> _rollApp() async {
     if (_anim != null) return;
+    // The big full-screen roll.
+    if (FxCenter.cinematicOn) {
+      final r = appRoll(widget.label, widget.expr, adv: adv);
+      setState(() => _flicker = 0);
+      await playCinematicRoll(context, r);
+      if (mounted) {
+        setState(() {
+          _flicker = null;
+          result = r;
+        });
+      }
+      return;
+    }
+    // No animations: straight to the answer.
+    if (!FxCenter.animationsOn) {
+      FxCenter.sound('dice');
+      setState(() => result = appRoll(widget.label, widget.expr, adv: adv));
+      return;
+    }
     final rng = Random();
     final maxFace = widget.expr.sidesList.isEmpty ? 6 : widget.expr.sidesList.reduce(max);
     var ticks = 0;
@@ -128,9 +148,7 @@ class _RollDialogState extends State<_RollDialog> {
       pair = values;
       kept = [adv == Advantage.advantage ? max(values[0], values[1]) : min(values[0], values[1])];
     }
-    setState(() {
-      error = null;
-      result = RollResult(
+    final r = RollResult(
         label: widget.label,
         expr: widget.expr.toString(),
         sides: widget.expr.sidesList,
@@ -138,9 +156,10 @@ class _RollDialogState extends State<_RollDialog> {
         modifier: widget.expr.modifier,
         realDice: true,
         advantage: adv,
-        d20Pair: pair,
-      );
-    });
+        d20Pair: pair);
+    setState(() => error = null);
+    if (FxCenter.cinematicOn) playCinematicRoll(context, r, tumble: false);
+    setState(() => result = r);
   }
 
   String _diceToPickUp() {
@@ -176,7 +195,7 @@ class _RollDialogState extends State<_RollDialog> {
                       duration: const Duration(milliseconds: 55),
                       child: const Icon(Icons.casino, size: 64, color: RK.red),
                     ),
-                    Text('$_flicker', style: theme.textTheme.displayMedium?.copyWith(color: RK.grey)),
+                    Text(_flicker == 0 ? '...' : '$_flicker', style: theme.textTheme.displayMedium?.copyWith(color: RK.grey)),
                   ]),
                 )
               else if (r == null) ...[
