@@ -345,6 +345,22 @@ class FxPainter extends CustomPainter {
       case 'thunder' || 'force' || 'psychic':
         _rings(canvas, size, t, s, colour);
       default:
+        if (type == 'fire' || type == 'radiant') {
+          final rect = Offset.zero & size;
+          canvas.drawRect(
+              rect,
+              Paint()
+                ..shader = LinearGradient(
+                  begin: Alignment.bottomCenter,
+                  end: Alignment.topCenter,
+                  colors: [
+                    colour.withValues(alpha: 0.65 * fade * s),
+                    const Color(0xFFFFD180).withValues(alpha: 0.2 * fade * s),
+                    Colors.transparent,
+                  ],
+                  stops: const [0, 0.35, 0.8],
+                ).createShader(rect));
+        }
         _particles(canvas, size, t, s, colour, parts, rising: type == 'fire' || type == 'radiant' || type == 'necrotic');
     }
     if (fx.kind == 'crit' && type != '' && type != 'slashing') _claws(canvas, size, t, s, fade, fx);
@@ -543,16 +559,23 @@ class FxPainter extends CustomPainter {
   }
 
   void _miss(Canvas canvas, Size size, double t, double s, Fx fx) {
-    if (t > 0.45) return;
-    final p = t / 0.45;
-    final y = size.height * (0.4 + Random(fx.seed).nextDouble() * 0.2);
-    final x = size.width * (-0.2 + 1.4 * p);
-    final rect = Rect.fromLTWH(x - size.width * 0.3, y - 3 * s, size.width * 0.3, 6 * s);
-    canvas.drawRect(
-        rect,
-        Paint()
-          ..shader = LinearGradient(colors: [Colors.transparent, Colors.white.withValues(alpha: 0.8 * s)])
-              .createShader(rect));
+    if (t > 0.5) return;
+    final r = Random(fx.seed);
+    final base = size.height * (0.35 + r.nextDouble() * 0.2);
+    for (var i = 0; i < 4; i++) {
+      final p = ((t - i * 0.03) / 0.4).clamp(0.0, 1.0);
+      if (p <= 0 || p >= 1) continue;
+      final y = base + i * size.height * 0.035;
+      final x = size.width * (-0.3 + 1.6 * p);
+      final thick = (10 - i * 2) * s;
+      final rect = Rect.fromLTWH(x - size.width * 0.35, y - thick / 2, size.width * 0.35, thick);
+      canvas.drawRRect(
+          RRect.fromRectAndRadius(rect, Radius.circular(thick)),
+          Paint()
+            ..shader = LinearGradient(colors: [Colors.transparent, Colors.white.withValues(alpha: 0.85 * s)])
+                .createShader(rect)
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2));
+    }
   }
 
   void _vignette(Canvas canvas, Size size, Color colour, double alpha, {double pulse = 0}) {
