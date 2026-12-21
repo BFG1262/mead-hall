@@ -47,9 +47,10 @@ class HitRecord {
 /// The banner on the TV: written to its own file so the map updates don't overwrite it.
 Future<File> feedFile() async => File('${(await Storage.base()).path}${Platform.pathSeparator}player-feed.json');
 
-Future<void> writeFeed(String text) async {
+Future<void> writeFeed(String text, {Map<String, dynamic>? fx}) async {
   try {
-    await (await feedFile()).writeAsString(jsonEncode({'text': text, 'at': DateTime.now().millisecondsSinceEpoch}));
+    await (await feedFile())
+        .writeAsString(jsonEncode({'text': text, 'at': DateTime.now().millisecondsSinceEpoch, if (fx != null) 'fx': fx}));
   } catch (_) {}
 }
 

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../character.dart';
 import '../content.dart';
 import '../dice.dart';
+import '../fx/fx.dart';
 import '../net/party_link.dart';
 import '../rules.dart';
 import '../storage.dart';
@@ -200,6 +201,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ),
         );
         if (go == true) await _roll(label, _d20(mod));
+      case 'fx':
+        FxCenter.play(Fx.fromJson(msg));
       case 'feed':
         final text = '${msg['text']}';
         ScaffoldMessenger.of(context).hideCurrentSnackBar();
@@ -336,6 +339,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
         }
       }
     });
+    FxCenter.play(!damage
+        ? Fx('heal', amount: amount)
+        : (before > 0 && s.hpCurrent == 0 ? Fx('down', amount: amount) : Fx('hit', type: 'bludgeoning', amount: amount)));
     if (!damage || !mounted) return;
     if (shapeEnded) _snack('Your beast form drops to 0 HP and you change back.');
     if (before == 0 && c.hpTemp == 0) {
@@ -614,6 +620,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ),
           if (battleView.value != null)
             IconButton(tooltip: 'Battle map', icon: const Icon(Icons.grid_on), onPressed: _openBattle),
+          const FxSettingsButton(),
           IconButton(
             tooltip: 'Print character sheet',
             icon: const Icon(Icons.print),
@@ -984,7 +991,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   : (r, crit) => client!.attack(r, label: atk.weapon.name, crit: crit),
               onDamage: client?.target.value == null
                   ? null
-                  : (r) => client!.damage(r.total, label: atk.weapon.name),
+                  : (r) => client!.damage(r.total, label: atk.weapon.name, type: atk.weapon.damageType),
             ),
           if (sh.martialArtsDie != null)
             Card(

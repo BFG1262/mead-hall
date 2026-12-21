@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+
+import '../fx/fx.dart';
 import 'package:flutter/services.dart';
 
 import '../dice.dart';
@@ -90,6 +92,7 @@ class _RollDialogState extends State<_RollDialog> {
     final rng = Random();
     final maxFace = widget.expr.sidesList.isEmpty ? 6 : widget.expr.sidesList.reduce(max);
     var ticks = 0;
+    FxCenter.sound('dice');
     _anim = Timer.periodic(const Duration(milliseconds: 55), (t) {
       ticks++;
       if (ticks >= 13) {

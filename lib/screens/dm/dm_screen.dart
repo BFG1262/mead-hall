@@ -26,6 +26,7 @@ import 'loot_panel.dart';
 import 'maps_tab.dart';
 import 'monster_actions.dart';
 import 'monster_view.dart';
+import '../../fx/fx.dart';
 import 'combat_live.dart';
 import 'session_tools.dart';
 import 'story_tools.dart';
@@ -162,10 +163,22 @@ class _DmScreenState extends State<DmScreen> with SingleTickerProviderStateMixin
   final hits = <HitRecord>[];
   String _lastTargets = '';
 
+  /// A player's last attack was a critical hit on this creature (for the damage effect).
+  final _lastCrit = <String, String>{};
+
   /// A line for everyone: players' screens and the TV.
-  void _feed(String text) {
+  void _feed(String text, {Fx? fx}) {
     host?.sendToAll({'type': 'feed', 'text': text});
-    writeFeed(text);
+    writeFeed(text, fx: fx?.toJson());
+  }
+
+  /// Plays an effect on this screen (smaller), on the hero's own screen (full) and on the TV (with the feed line).
+  void _fxFor(Combatant c, Fx fx, {bool here = true}) {
+    if (here) FxCenter.play(Fx(fx.kind, type: fx.type, amount: fx.amount, text: fx.text, strength: 0.45, seed: fx.seed));
+    final id = c.characterId;
+    if (c.kind == 'pc' && id != null && (host?.players.containsKey(id) ?? false)) {
+      host!.sendTo(id, {'type': 'fx', ...fx.toJson()});
+    }
   }
 
   Combatant? _combatant(String? id) => campaign?.combatants.where((c) => c.id == id).firstOrNull;
@@ -193,7 +206,15 @@ class _DmScreenState extends State<DmScreen> with SingleTickerProviderStateMixin
 
   /// Applies damage (or healing) straight away. The DM can undo or correct it afterwards.
   Future<HitRecord?> _hurt(Combatant c, int amount,
-      {String? from, String what = '', bool heal = false, String? feed, bool snack = true, bool sendFeed = true}) async {
+      {String? from,
+      String what = '',
+      bool heal = false,
+      String? feed,
+      bool snack = true,
+      bool sendFeed = true,
+      bool crit = false,
+      bool quietHere = false,
+      String type = ''}) async {
     final camp = campaign!;
     if (amount <= 0) return null;
     final before = c.hp;
@@ -213,9 +234,15 @@ class _DmScreenState extends State<DmScreen> with SingleTickerProviderStateMixin
     final rec = HitRecord(combatantId: c.id, targetName: c.name, before: before, amount: amount, text: text, heal: heal);
     hits.insert(0, rec);
     if (hits.length > 30) hits.removeLast();
+    final down = !heal && wasUp && c.hp == 0;
+    final fx = heal
+        ? Fx('heal', amount: amount)
+        : down && c.kind == 'pc'
+            ? Fx('down', type: type, amount: amount)
+            : Fx(crit ? 'crit' : 'hit', type: type.isEmpty ? Fx.typeOf(what) : type, amount: amount);
+    _fxFor(c, fx, here: !quietHere);
     if (sendFeed) {
-      final down = !heal && wasUp && c.hp == 0;
-      _feed('${feed ?? '$text.'}${down ? ' ${c.name} ${c.kind == 'pc' ? 'goes down!' : 'is down!'}' : ''}');
+      _feed('${feed ?? '$text.'}${down ? ' ${c.name} ${c.kind == 'pc' ? 'goes down!' : 'is down!'}' : ''}', fx: fx);
     }
     if (snack && mounted) {
       ScaffoldMessenger.of(context).hideCurrentSnackBar();
@@ -325,7 +352,9 @@ class _DmScreenState extends State<DmScreen> with SingleTickerProviderStateMixin
     if (!res.hit) {
       _update(() => camp.addLog('attack', '${attacker.name} missed ${target.name} with ${a.name} (${r.total}).',
           source: attacker.name, target: target.name));
-      _feed('${attacker.name} attacks ${target.name} with ${a.name}... MISS.');
+      final fx = Fx('miss');
+      _fxFor(target, fx);
+      _feed('${attacker.name} attacks ${target.name} with ${a.name}... MISS.', fx: fx);
       _snack('${a.name}: ${r.total} against AC ${target.ac}. Miss.');
       return;
     }
@@ -349,6 +378,8 @@ class _DmScreenState extends State<DmScreen> with SingleTickerProviderStateMixin
     await _hurt(target, total,
         from: attacker.name,
         what: a.name,
+        crit: res.crit,
+        type: types.isEmpty ? '' : Fx.typeOf(types.first),
         feed: '${attacker.name} attacks ${target.name} with ${a.name}... ${res.crit ? 'CRITICAL HIT' : 'HIT'} for $total'
             '${types.isEmpty ? '' : ' ${types.join(' and ')}'} damage.');
   }
@@ -367,10 +398,13 @@ class _DmScreenState extends State<DmScreen> with SingleTickerProviderStateMixin
     if (res == null) return;
     final what = a.label.isEmpty ? 'the blast' : a.label;
     for (final h in res.$1) {
-      await _hurt(h.target, h.damage, from: a.label.isEmpty ? null : a.label, what: res.$2, snack: false, sendFeed: false);
+      await _hurt(h.target, h.damage,
+          from: a.label.isEmpty ? null : a.label, what: res.$2, type: Fx.typeOf(res.$2), snack: false, sendFeed: false, quietHere: true);
     }
+    final areaFx = Fx('spell', type: Fx.typeOf(res.$2).isEmpty ? 'force' : Fx.typeOf(res.$2), text: a.label.isEmpty ? null : a.label.toUpperCase());
+    FxCenter.play(Fx(areaFx.kind, type: areaFx.type, text: areaFx.text, strength: 0.45, seed: areaFx.seed));
     _feed('${what[0].toUpperCase()}${what.substring(1)} hits '
-        '${res.$1.map((h) => '${h.target.name} for ${h.damage}${h.saved ? ' (saved)' : ''}').join(', ')}.');
+        '${res.$1.map((h) => '${h.target.name} for ${h.damage}${h.saved ? ' (saved)' : ''}').join(', ')}.', fx: areaFx);
     _snack('Done. Undo or fix any of it under Recent hits on the Initiative tab.');
   }
 
@@ -396,13 +430,21 @@ class _DmScreenState extends State<DmScreen> with SingleTickerProviderStateMixin
         final label = '${msg['label'] ?? 'an attack'}';
         _update(() => camp.addLog('attack', '$who ${hit ? 'hit' : 'missed'} ${t.name} with $label (${msg['total']}).',
             source: who, target: t.name));
-        _feed('$who attacks ${t.name} with $label... ${hit ? (crit ? 'CRITICAL HIT!' : 'HIT!') : 'MISS.'}');
+        _feed('$who attacks ${t.name} with $label... ${hit ? (crit ? 'CRITICAL HIT!' : 'HIT!') : 'MISS.'}',
+            fx: hit ? null : Fx('miss'));
+        if (crit) _lastCrit[characterId] = t.id;
       case 'damage':
         final t = _combatant(msg['target'] as String?);
         final amount = (msg['amount'] as num?)?.toInt() ?? 0;
         if (t == null || amount <= 0) return;
         final label = '${msg['label'] ?? ''}';
-        await _hurt(t, amount, from: who, what: label, feed: '$who deals $amount damage to ${t.name}${label.isEmpty ? '' : ' ($label)'}.');
+        final wasCrit = _lastCrit.remove(characterId) == t.id;
+        await _hurt(t, amount,
+            from: who,
+            what: label,
+            crit: wasCrit,
+            type: Fx.typeOf('${msg['damageType'] ?? ''}'),
+            feed: '$who deals $amount damage to ${t.name}${label.isEmpty ? '' : ' ($label)'}.');
     }
   }
 
@@ -1094,6 +1136,7 @@ class _DmScreenState extends State<DmScreen> with SingleTickerProviderStateMixin
               label: Text('LIVE ${addresses.isEmpty ? '' : addresses.first}:${host!.port} · '
                   '${host!.players.length} PLAYERS · STOP'),
             ),
+          const FxSettingsButton(),
           FilledButton.tonalIcon(onPressed: _endSession, icon: const Icon(Icons.nightlight_round), label: const Text('END SESSION')),
           PopupMenuButton<String>(
             tooltip: 'Sessions',
