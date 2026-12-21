@@ -146,7 +146,10 @@ class _CinematicRollState extends State<CinematicRoll> with SingleTickerProvider
   }
 }
 
-class _RollPainter extends CustomPainter {
+const _gold = Color(0xFFFFC107);
+const _red = Color(0xFFD50000);
+
+class _RollPainter extends CustomPainter with _DiceDrawing {
   final RollResult r;
   final List<_Die> dice;
   final int extra;
@@ -155,8 +158,8 @@ class _RollPainter extends CustomPainter {
   final bool tumble;
   _RollPainter(this.r, this.dice, this.extra, this.t, this.landAt, this.tumble);
 
-  static const gold = Color(0xFFFFC107);
-  static const red = Color(0xFFD50000);
+  static const gold = _gold;
+  static const red = _red;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -282,6 +285,62 @@ class _RollPainter extends CustomPainter {
     ];
   }
 
+  void _rays(Canvas canvas, Size size, Offset c, double after, double out) {
+    final grow = Curves.easeOut.transform((after / 0.3).clamp(0.0, 1.0));
+    final len = size.longestSide * 0.8 * grow;
+    for (var k = 0; k < 16; k++) {
+      final a = k * 2 * pi / 16 + after * 1.2;
+      final p = Path()
+        ..moveTo(c.dx, c.dy)
+        ..lineTo(c.dx + cos(a - 0.08) * len, c.dy + sin(a - 0.08) * len)
+        ..lineTo(c.dx + cos(a + 0.08) * len, c.dy + sin(a + 0.08) * len)
+        ..close();
+      canvas.drawPath(
+          p,
+          Paint()
+            ..shader = RadialGradient(colors: [gold.withValues(alpha: 0.45 * out), Colors.transparent])
+                .createShader(Rect.fromCircle(center: c, radius: max(len, 1))));
+    }
+  }
+
+  void _sparks(Canvas canvas, Size size, Offset c, double after, double out) {
+    final rng = Random(20);
+    for (var k = 0; k < 70; k++) {
+      final a = rng.nextDouble() * 2 * pi;
+      final speed = 0.3 + rng.nextDouble();
+      final d = size.shortestSide * 0.6 * speed * Curves.easeOut.transform(after);
+      final p = c + Offset(cos(a) * d, sin(a) * d + after * after * size.height * 0.2);
+      final fade = (1 - after) * out;
+      canvas.drawCircle(p, 2 + rng.nextDouble() * 3, Paint()..color = Color.lerp(gold, Colors.white, rng.nextDouble())!.withValues(alpha: fade));
+    }
+  }
+
+  void _cracks(Canvas canvas, Offset at, double radius, double after, double out) {
+    final p = (after / 0.2).clamp(0.0, 1.0);
+    final rng = Random(1);
+    final paint = Paint()
+      ..color = Colors.black.withValues(alpha: 0.85 * out)
+      ..strokeWidth = 3
+      ..style = PaintingStyle.stroke;
+    for (var k = 0; k < 6; k++) {
+      var ang = rng.nextDouble() * 2 * pi;
+      var pt = at;
+      final path = Path()..moveTo(at.dx, at.dy);
+      for (var s = 0; s < 4 * p; s++) {
+        ang += (rng.nextDouble() - 0.5) * 0.9;
+        pt += Offset(cos(ang), sin(ang)) * radius * 0.28;
+        path.lineTo(pt.dx, pt.dy);
+      }
+      canvas.drawPath(path, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _RollPainter old) => true;
+}
+
+/// Drawing a die and centred text, shared by the single and the multi roll.
+mixin _DiceDrawing {
   /// Number of corners for each die's outline (a flat picture of each die).
   static int _corners(int sides) => switch (sides) {
         4 => 3,
@@ -372,57 +431,8 @@ class _RollPainter extends CustomPainter {
     }
   }
 
-  void _rays(Canvas canvas, Size size, Offset c, double after, double out) {
-    final grow = Curves.easeOut.transform((after / 0.3).clamp(0.0, 1.0));
-    final len = size.longestSide * 0.8 * grow;
-    for (var k = 0; k < 16; k++) {
-      final a = k * 2 * pi / 16 + after * 1.2;
-      final p = Path()
-        ..moveTo(c.dx, c.dy)
-        ..lineTo(c.dx + cos(a - 0.08) * len, c.dy + sin(a - 0.08) * len)
-        ..lineTo(c.dx + cos(a + 0.08) * len, c.dy + sin(a + 0.08) * len)
-        ..close();
-      canvas.drawPath(
-          p,
-          Paint()
-            ..shader = RadialGradient(colors: [gold.withValues(alpha: 0.45 * out), Colors.transparent])
-                .createShader(Rect.fromCircle(center: c, radius: max(len, 1))));
-    }
-  }
-
-  void _sparks(Canvas canvas, Size size, Offset c, double after, double out) {
-    final rng = Random(20);
-    for (var k = 0; k < 70; k++) {
-      final a = rng.nextDouble() * 2 * pi;
-      final speed = 0.3 + rng.nextDouble();
-      final d = size.shortestSide * 0.6 * speed * Curves.easeOut.transform(after);
-      final p = c + Offset(cos(a) * d, sin(a) * d + after * after * size.height * 0.2);
-      final fade = (1 - after) * out;
-      canvas.drawCircle(p, 2 + rng.nextDouble() * 3, Paint()..color = Color.lerp(gold, Colors.white, rng.nextDouble())!.withValues(alpha: fade));
-    }
-  }
-
-  void _cracks(Canvas canvas, Offset at, double radius, double after, double out) {
-    final p = (after / 0.2).clamp(0.0, 1.0);
-    final rng = Random(1);
-    final paint = Paint()
-      ..color = Colors.black.withValues(alpha: 0.85 * out)
-      ..strokeWidth = 3
-      ..style = PaintingStyle.stroke;
-    for (var k = 0; k < 6; k++) {
-      var ang = rng.nextDouble() * 2 * pi;
-      var pt = at;
-      final path = Path()..moveTo(at.dx, at.dy);
-      for (var s = 0; s < 4 * p; s++) {
-        ang += (rng.nextDouble() - 0.5) * 0.9;
-        pt += Offset(cos(ang), sin(ang)) * radius * 0.28;
-        path.lineTo(pt.dx, pt.dy);
-      }
-      canvas.drawPath(path, paint);
-    }
-  }
-
-  void _text(Canvas canvas, Size size, String s, Offset center, double fontSize, Color colour, double alpha, {Color? glow}) {
+  void _text(Canvas canvas, Size size, String s, Offset center, double fontSize, Color colour, double alpha,
+      {Color? glow, double? maxWidth}) {
     if (alpha <= 0 || fontSize <= 1) return;
     final tp = TextPainter(
       text: TextSpan(
@@ -440,10 +450,214 @@ class _RollPainter extends CustomPainter {
       ),
       textAlign: TextAlign.center,
       textDirection: TextDirection.ltr,
-    )..layout(maxWidth: size.width * 0.9);
+    )..layout(maxWidth: maxWidth ?? size.width * 0.9);
     tp.paint(canvas, center - Offset(tp.width / 2, tp.height / 2));
   }
 
+}
+
+// ---------------------------------------------------------------- several rolls at once
+
+/// One roll in a batch: the dice, what it was for, and what happened.
+class RollEntry {
+  final RollResult roll;
+
+  /// Above the die, e.g. "Longsword at Pip".
+  final String label;
+
+  /// HIT, MISS, CRIT (or null when nobody knows yet).
+  final String? verdict;
+
+  /// Under the result, e.g. "9 slashing".
+  final String? detail;
+  RollEntry(this.roll, {required this.label, this.verdict, this.detail});
+}
+
+/// Rolls several things in one go (a Multiattack, or Extra Attack): every die
+/// tumbles in together and they land one after another.
+Future<void> playMultiRoll(BuildContext context, String title, List<RollEntry> entries) async {
+  if (entries.isEmpty || !FxCenter.cinematicOn) return;
+  await showGeneralDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    barrierColor: Colors.transparent,
+    transitionDuration: Duration.zero,
+    pageBuilder: (_, __, ___) => MultiRoll(title: title, entries: entries),
+  );
+}
+
+class MultiRoll extends StatefulWidget {
+  final String title;
+  final List<RollEntry> entries;
+  final double? frozenAt;
+  const MultiRoll({super.key, required this.title, required this.entries, this.frozenAt});
+
   @override
-  bool shouldRepaint(covariant _RollPainter old) => true;
+  State<MultiRoll> createState() => _MultiRollState();
+}
+
+class _MultiRollState extends State<MultiRoll> with SingleTickerProviderStateMixin {
+  late final AnimationController ctrl;
+  late final List<_Die> dice;
+  final played = <String>{};
+
+  static const landAt = 0.38;
+  static const stagger = 0.05;
+
+  @override
+  void initState() {
+    super.initState();
+    final rng = Random();
+    dice = [
+      for (final e in widget.entries)
+        _Die(
+          e.roll.sides.isEmpty ? 20 : e.roll.sides.first,
+          e.roll.values.isEmpty ? 0 : e.roll.values.first,
+          false,
+          Offset(-0.6 - rng.nextDouble() * 0.5, 0.2 + rng.nextDouble() * 0.6),
+          (rng.nextBool() ? 1 : -1) * (5 + rng.nextDouble() * 4),
+          [for (var k = 0; k < 24; k++) rng.nextInt(20) + 1],
+        ),
+    ];
+    ctrl = AnimationController(vsync: this, duration: Duration(milliseconds: 3000 + 250 * widget.entries.length));
+    if (widget.frozenAt != null) {
+      ctrl.value = widget.frozenAt!;
+    } else {
+      ctrl.addListener(_tick);
+      ctrl.forward().whenComplete(_close);
+      FxCenter.sound('throw');
+    }
+  }
+
+  double landOf(int i) => landAt + i * stagger;
+
+  void _tick() {
+    final t = ctrl.value;
+    for (var i = 0; i < dice.length; i++) {
+      if (t >= landOf(i) && played.add('land$i')) {
+        FxCenter.sound('land');
+        final n = widget.entries[i].roll.natural;
+        if (n == 20 && played.add('nat20')) FxCenter.sound('nat20');
+        if (n == 1 && played.add('nat1')) FxCenter.sound('nat1');
+      }
+    }
+    setState(() {});
+  }
+
+  void _close() {
+    if (mounted && Navigator.of(context).canPop()) Navigator.of(context).pop();
+  }
+
+  @override
+  void dispose() {
+    ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () {
+        if (widget.frozenAt != null) return;
+        final last = landOf(dice.length - 1) + 0.05;
+        if (ctrl.value < last) {
+          ctrl.value = last;
+        } else {
+          ctrl.stop();
+          _close();
+        }
+      },
+      child: CustomPaint(
+        painter: _MultiPainter(widget.title, widget.entries, dice, ctrl.value, landAt, stagger),
+        size: Size.infinite,
+      ),
+    );
+  }
+}
+
+class _MultiPainter extends CustomPainter with _DiceDrawing {
+  final String title;
+  final List<RollEntry> entries;
+  final List<_Die> dice;
+  final double t, landAt, stagger;
+  _MultiPainter(this.title, this.entries, this.dice, this.t, this.landAt, this.stagger);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final out = t > 0.92 ? (1 - (t - 0.92) / 0.08) : 1.0;
+    canvas.drawRect(
+        Offset.zero & size, Paint()..color = Colors.black.withValues(alpha: 0.84 * (t / 0.06).clamp(0.0, 1.0) * out));
+    final n = entries.length;
+    final perRow = n <= 4 ? n : (n / 2).ceil();
+    final rows = (n / perRow).ceil();
+    final colW = size.width / perRow;
+    final rowH = size.height * (rows == 1 ? 0.62 : 0.38);
+    final base = min(colW * 0.22, rowH * 0.2);
+    _text(canvas, size, title, Offset(size.width / 2, size.height * 0.08), size.shortestSide * 0.04, Colors.white70, out);
+
+    for (var i = 0; i < n; i++) {
+      final e = entries[i];
+      final d = dice[i];
+      final col = i % perRow, row = i ~/ perRow;
+      final inRow = row == rows - 1 ? n - row * perRow : perRow;
+      final x = size.width / 2 + (col - (inRow - 1) / 2) * colW;
+      final top = size.height * (rows == 1 ? 0.2 : 0.16) + row * rowH;
+      final rest = Offset(x, top + rowH * 0.36);
+      final land = landAt + i * stagger;
+      final after = ((t - land) / (1 - land)).clamp(0.0, 1.0);
+      final nat = e.roll.natural;
+      final verdict = e.verdict;
+      final good = verdict == 'HIT' || verdict == 'CRIT';
+      final accent = nat == 20 || verdict == 'CRIT'
+          ? _gold
+          : nat == 1 || verdict == 'MISS'
+              ? const Color(0xFF9E9E9E)
+              : const Color(0xFFFF5252);
+
+      _text(canvas, size, e.label, Offset(x, top), min(base * 0.32, 20), Colors.white70, out, maxWidth: colW * 0.9);
+
+      if (t < land) {
+        final p = Curves.easeOutCubic.transform((t / land).clamp(0.0, 1.0));
+        final start = Offset(d.from.dx * size.width, d.from.dy * size.height);
+        final bounce = (sin(p * pi * 3) * (1 - p) * size.height * 0.14).abs();
+        final pos = Offset(start.dx + (rest.dx - start.dx) * p, start.dy + (rest.dy - start.dy) * p - bounce);
+        _die(canvas, pos, base * (0.8 + 0.2 * p), d.spin * (1 - p) * (1 - p) * pi, d.sides,
+            d.faces[(p * p * 23).floor().clamp(0, 23)],
+            alpha: out, glow: null);
+        continue;
+      }
+      // Landed: a ring, the die with its face, the total, HIT or MISS, and the damage.
+      if (after < 0.3) {
+        final p = after / 0.3;
+        canvas.drawCircle(
+            rest,
+            base * (1 + 2.5 * p),
+            Paint()
+              ..color = accent.withValues(alpha: (1 - p) * 0.7 * out)
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 8 * (1 - p) + 1);
+      }
+      final dim = verdict == 'MISS' ? 0.55 : 1.0;
+      _die(canvas, rest, base, 0, d.sides, d.value, alpha: out * dim, glow: good || nat == 20 ? accent : null);
+      final pop = Curves.easeOutBack.transform((after / 0.15).clamp(0.0, 1.0));
+      _text(canvas, size, '${e.roll.total}', Offset(x, rest.dy + base * 1.75), base * 0.75 * (0.6 + 0.4 * pop),
+          Colors.white, out * pop,
+          glow: accent);
+      if (verdict != null) {
+        final q = Curves.elasticOut.transform(((after - 0.04) / 0.25).clamp(0.0, 1.0));
+        _text(canvas, size, verdict == 'CRIT' ? 'CRITICAL!' : verdict, Offset(x, rest.dy + base * 2.55),
+            min(base * 0.42, 30) * q, good ? (verdict == 'CRIT' ? _gold : const Color(0xFF69F0AE)) : const Color(0xFFBDBDBD), out,
+            glow: good ? accent : null, maxWidth: colW * 0.95);
+      }
+      if (e.detail != null) {
+        _text(canvas, size, e.detail!, Offset(x, rest.dy + base * 3.15), min(base * 0.3, 18), Colors.white70,
+            out * ((after - 0.1) / 0.2).clamp(0.0, 1.0),
+            maxWidth: colW * 0.9);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _MultiPainter old) => true;
 }

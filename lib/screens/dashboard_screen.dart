@@ -11,6 +11,7 @@ import '../rules.dart';
 import '../storage.dart';
 import '../theme.dart';
 import '../widgets/attack_card.dart';
+import '../widgets/cinematic_roll.dart';
 import '../widgets/game.dart';
 import '../widgets/join_dialog.dart';
 import '../widgets/roll_dialog.dart';
@@ -222,6 +223,106 @@ class _DashboardScreenState extends State<DashboardScreen> {
         _snack('Lost the connection to the DM.');
         setState(() {});
     }
+  }
+
+  /// Extra Attack: every attack of the Attack action rolled at once (and their damage).
+  Future<void> _attackAll() async {
+    final sh = s;
+    final weapons = sh.attacks;
+    if (weapons.isEmpty) return;
+    var pick = weapons.first;
+    var count = sh.attacksPerAction;
+    final cl = client;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          title: const Text('ROLL ALL YOUR ATTACKS'),
+          content: SizedBox(
+            width: 440,
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('You get $count attacks when you take the Attack action. Roll them all at once, with the damage for '
+                  'every one that hits.'),
+              const SizedBox(height: 10),
+              DropdownButton<int>(
+                isExpanded: true,
+                value: weapons.indexOf(pick),
+                items: [
+                  for (var i = 0; i < weapons.length; i++)
+                    DropdownMenuItem(
+                        value: i,
+                        child: Text('${weapons[i].weapon.name}  (${signed(weapons[i].toHit)} to hit, '
+                            '${weapons[i].damageExpr()} ${weapons[i].weapon.damageType})')),
+                ],
+                onChanged: (v) => setD(() => pick = weapons[v ?? 0]),
+              ),
+              Row(children: [
+                const Text('Attacks'),
+                IconButton(
+                    onPressed: count <= 1 ? null : () => setD(() => count--), icon: const Icon(Icons.remove_circle_outline)),
+                Text('$count'),
+                IconButton(
+                    onPressed: count >= 8 ? null : () => setD(() => count++), icon: const Icon(Icons.add_circle_outline)),
+              ]),
+              if (cl != null && cl.targetInfo != null)
+                Text('At ${cl.targetInfo!['name']}. The DM tells you which ones hit.', style: const TextStyle(color: RK.grey))
+              else if (cl != null && cl.targets.value.isNotEmpty)
+                const Text('Tip: pick a target first (above the attacks) and the DM\'s app checks the hits for you.',
+                    style: TextStyle(color: RK.grey)),
+            ]),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('CANCEL')),
+            FilledButton.icon(
+                onPressed: () => Navigator.pop(ctx, true), icon: const Icon(Icons.casino), label: const Text('ROLL THEM ALL')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final entries = <RollEntry>[];
+    final hits = <(int, bool)>[];
+    final critFrom = sh.critRange;
+    for (var i = 0; i < count; i++) {
+      final r = appRoll('${c.name}: ${pick.weapon.name} attack ${i + 1}', DiceExpr.parse('1d20${signed(pick.toHit)}'));
+      logRoll(r);
+      final nat = r.natural ?? 0;
+      final crit = nat >= critFrom;
+      bool? hit = nat == 1 ? false : (crit ? true : null);
+      if (cl != null && cl.target.value != null && nat != 1) {
+        hit = await cl.attack(r, label: pick.weapon.name, crit: crit) ?? hit;
+      }
+      var dmg = 0;
+      if (hit != false) {
+        var e = DiceExpr.parse(pick.damageExpr());
+        if (crit) e = e.doubled();
+        final dr = appRoll('${c.name}: ${pick.weapon.name} damage', e);
+        logRoll(dr);
+        dmg = dr.total;
+      }
+      entries.add(RollEntry(r,
+          label: 'Attack ${i + 1}',
+          verdict: hit == null ? null : (hit ? (crit ? 'CRIT' : 'HIT') : 'MISS'),
+          detail: hit == false ? null : '${hit == null ? 'if it hits: ' : ''}$dmg ${pick.weapon.damageType}'));
+      if (hit == true) hits.add((dmg, crit));
+    }
+    if (!mounted) return;
+    if (FxCenter.cinematicOn) {
+      await playMultiRoll(context, '${c.name}: ${pick.weapon.name} x$count', entries);
+    } else {
+      FxCenter.sound('dice');
+    }
+    setState(() => actionUsed = true);
+    final sent = cl != null && cl.target.value != null;
+    if (sent) {
+      for (final (dmg, _) in hits) {
+        cl.damage(dmg, label: pick.weapon.name, type: pick.weapon.damageType);
+      }
+    }
+    final total = hits.fold<int>(0, (a, h) => a + h.$1);
+    _snack(sent
+        ? '${hits.length} of $count hit for $total damage. Sent to the DM.'
+        : 'Rolled $count attacks. Tell the DM your totals; they say which ones hit.');
   }
 
   /// Who this player is attacking. Attacks and damage go straight to the DM.
@@ -972,12 +1073,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
       if (client != null) _targetPanel(client!),
       GamePanel(
         title: 'Attacks',
-        trailing: Text(sh.attacksPerAction > 1 ? '${sh.attacksPerAction} attacks per Action' : '',
-            style: const TextStyle(color: RK.red, fontWeight: FontWeight.bold)),
+        trailing: sh.attacksPerAction > 1 && sh.attacks.isNotEmpty
+            ? FilledButton.tonalIcon(
+                onPressed: _attackAll,
+                icon: const Icon(Icons.casino),
+                label: Text('ROLL ALL ${sh.attacksPerAction} ATTACKS'),
+              )
+            : null,
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           if (beginner)
             _hint(sh.attacksPerAction > 1
-                ? 'When you take the Attack action you can attack ${sh.attacksPerAction} times. Run a card for each attack.'
+                ? 'When you take the Attack action you can attack ${sh.attacksPerAction} times. Run a card for each attack, '
+                    'or press ROLL ALL ${sh.attacksPerAction} ATTACKS to roll them all at once.'
                 : 'Pick a weapon and follow the steps. Each card tells you exactly what to roll.'),
           if (sh.attacks.isEmpty) const Text('No weapons. Add some in Edit > Equipment.'),
           for (final (i, atk) in sh.attacks.indexed)

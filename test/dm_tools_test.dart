@@ -223,4 +223,14 @@ void main() {
     m.water.add(cellKey(1, 0));
     expect(m.reachable(t, 30)[cellKey(3, 0)], 20);
   });
+
+  test('multiattack: how many of each attack, from the stat block', () {
+    final rules = Content.of('2014');
+    expect(multiattackPlan(rules.monsterById('aboleth')!), {'Tentacle': 3});
+    expect(multiattackPlan(rules.monsterById('wight')!), {'Longsword': 2});
+    final dragon = multiattackPlan(rules.monsterById('young-red-dragon')!);
+    expect(dragon['Bite'], 1);
+    expect(dragon['Claw'], 2);
+    expect(multiattackPlan(rules.monsterById('veteran')!).values.fold<int>(0, (a, b) => a + b), greaterThanOrEqualTo(2));
+  });
 }

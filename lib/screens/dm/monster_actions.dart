@@ -25,6 +25,9 @@ class MonsterActions extends StatelessWidget {
   /// In a fight: an attack picks its target and lands on its own (roll, hit or miss, damage).
   final void Function(MonsterAction a)? onAttack;
 
+  /// In a fight: rolls every attack of the Multiattack at once.
+  final VoidCallback? onMultiattack;
+
   const MonsterActions({
     super.key,
     required this.monster,
@@ -33,6 +36,7 @@ class MonsterActions extends StatelessWidget {
     this.onRolled,
     this.onChanged,
     this.onAttack,
+    this.onMultiattack,
   });
 
   Future<void> _roll(BuildContext context, String label, String expr, {bool attack = false}) async {
@@ -86,6 +90,12 @@ class MonsterActions extends StatelessWidget {
                   decoration: spent ? TextDecoration.lineThrough : null)),
         ),
         if (usesLeft != null) Text('($usesLeft left)', style: const TextStyle(color: RK.grey, fontSize: 12)),
+        if (onMultiattack != null && a.name.toLowerCase() == 'multiattack')
+          ActionChip(
+            avatar: const Icon(Icons.casino, size: 14),
+            label: const Text('ROLL ALL'),
+            onPressed: onMultiattack,
+          ),
         if (spent) const Text('(spent)', style: TextStyle(color: RK.grey, fontSize: 12)),
         if (a.toHit != null)
           ActionChip(
