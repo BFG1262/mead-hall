@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 
 import '../battle/battle.dart';
 import '../battle/battle_view.dart';
+import '../fx/fx.dart';
 import '../theme.dart';
 
 /// Draws fog of war over a map with the revealed areas cut out.
@@ -138,6 +139,7 @@ class PlayerViewApp extends StatelessWidget {
         title: 'Mead Hall - Player view',
         debugShowCheckedModeBanner: false,
         theme: buildTheme(),
+        builder: (context, child) => FxOverlay(child: child ?? const SizedBox()),
         home: _PlayerView(stateFile: stateFile),
       );
 }
@@ -196,6 +198,8 @@ class _PlayerViewState extends State<_PlayerView> {
         feed = j['text'] as String?;
         feedUntil = DateTime.now().add(const Duration(seconds: 6));
       });
+      final fx = j['fx'];
+      if (fx is Map) FxCenter.play(Fx.fromJson(Map<String, dynamic>.from(fx)));
     } catch (_) {}
   }
 

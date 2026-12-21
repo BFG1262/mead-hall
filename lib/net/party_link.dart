@@ -429,10 +429,10 @@ class PartyClient {
   }
 
   /// Deals damage to the picked target. Returns false if there's no target.
-  bool damage(int amount, {String label = ''}) {
+  bool damage(int amount, {String label = '', String type = ''}) {
     final t = target.value;
     if (t == null || amount <= 0) return false;
-    _send({'type': 'damage', 'target': t, 'amount': amount, 'label': label});
+    _send({'type': 'damage', 'target': t, 'amount': amount, 'label': label, 'damageType': type});
     return true;
   }
 

@@ -32,7 +32,7 @@ jobs:
         run: flutter test test/smoke_test.dart
         continue-on-error: true
       - name: Render screens
-        run: flutter test --update-goldens test/screens_test.dart
+        run: flutter test --update-goldens test/screens_test.dart test/fx_test.dart
         continue-on-error: true
       - name: Render printed sheets
         continue-on-error: true

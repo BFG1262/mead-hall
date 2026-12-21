@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'fx/fx.dart';
+
 import 'content.dart';
 import 'packs/pack_store.dart';
 import 'screens/home_screen.dart';
@@ -28,6 +30,7 @@ class MeadHallApp extends StatelessWidget {
       title: 'Mead Hall',
       debugShowCheckedModeBanner: false,
       theme: buildTheme(),
+      builder: (context, child) => FxOverlay(child: child ?? const SizedBox()),
       home: const HomeScreen(),
     );
   }
