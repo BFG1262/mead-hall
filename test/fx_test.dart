@@ -92,4 +92,22 @@ void main() {
           modifier: 0,
           realDice: false),
       0.3));
+
+  testWidgets('multiattack all at once', (t) async {
+    await t.binding.setSurfaceSize(const Size(1280, 800));
+    RollResult r(int v, int mod) => RollResult(
+        label: 'x', expr: '1d20+$mod', sides: const [20], values: [v], modifier: mod, realDice: false);
+    await t.pumpWidget(MaterialApp(
+      debugShowCheckedModeBanner: false,
+      home: Scaffold(
+        backgroundColor: const Color(0xFF16161A),
+        body: MultiRoll(title: 'Aboleth: Multiattack', frozenAt: 0.75, entries: [
+          RollEntry(r(14, 9), label: 'Tentacle at Torvald', verdict: 'HIT', detail: '12 bludgeoning damage'),
+          RollEntry(r(3, 9), label: 'Tentacle at Torvald', verdict: 'MISS', detail: 'needed 19'),
+          RollEntry(r(20, 9), label: 'Tentacle at Pip', verdict: 'CRIT', detail: '24 bludgeoning damage'),
+        ]),
+      ),
+    ));
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/dice-multiattack.png'));
+  });
 }

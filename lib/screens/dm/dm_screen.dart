@@ -27,6 +27,7 @@ import 'maps_tab.dart';
 import 'monster_actions.dart';
 import 'monster_view.dart';
 import '../../fx/fx.dart';
+import '../../widgets/cinematic_roll.dart';
 import 'combat_live.dart';
 import 'session_tools.dart';
 import 'story_tools.dart';
@@ -393,6 +394,159 @@ class _DmScreenState extends State<DmScreen> with SingleTickerProviderStateMixin
         type: types.isEmpty ? '' : Fx.typeOf(types.first),
         feed: '${attacker.name} attacks ${target.name} with ${a.name}... ${res.crit ? 'CRITICAL HIT' : 'HIT'} for $total'
             '${types.isEmpty ? '' : ' ${types.join(' and ')}'} damage.');
+  }
+
+  /// Multiattack: pick who each attack goes at, then roll them all at once.
+  Future<void> _multiattack(Combatant attacker, Monster m) async {
+    final camp = campaign!;
+    final attacks = m.actions.where((a) => a.toHit != null).toList();
+    if (attacks.isEmpty) return;
+    final plan = multiattackPlan(m);
+    final counts = {for (final a in attacks) a.name: plan[a.name] ?? 0};
+    final targets = camp.combatants.where((c) => c.id != attacker.id).toList()
+      ..sort((a, b) => a.kind == 'pc' && b.kind != 'pc' ? -1 : (a.kind != 'pc' && b.kind == 'pc' ? 1 : 0));
+    if (targets.isEmpty) {
+      _snack('There is nobody else in the fight to attack.');
+      return;
+    }
+    // One target per attack; they all start on the nearest hero.
+    final map = camp.activeBattle;
+    MapToken? tokenOf(Combatant c) => map?.tokens.where((t) => t.combatantId == c.id).firstOrNull;
+    final me = tokenOf(attacker);
+    var first = targets.firstWhere((c) => c.kind == 'pc' && c.hp > 0, orElse: () => targets.first);
+    if (me != null) {
+      var best = 1 << 30;
+      for (final c in targets.where((c) => c.kind == 'pc' && c.hp > 0)) {
+        final tk = tokenOf(c);
+        if (tk == null) continue;
+        final d = BattleMap.distanceFt(me.x, me.y, tk.x, tk.y);
+        if (d < best) {
+          best = d;
+          first = c;
+        }
+      }
+    }
+    final picks = <String, List<String>>{
+      for (final a in attacks) a.name: List.filled(counts[a.name]!, first.id, growable: true),
+    };
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          title: Text('${attacker.name.toUpperCase()}: MULTIATTACK'),
+          content: SizedBox(
+            width: 520,
+            child: SingleChildScrollView(
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(m.actions.firstWhere((a) => a.name.toLowerCase() == 'multiattack').text,
+                    style: const TextStyle(color: RK.grey)),
+                const SizedBox(height: 10),
+                for (final a in attacks) ...[
+                  Row(children: [
+                    Expanded(
+                        child: Text('${a.name} (${signed(a.toHit!)})', style: const TextStyle(fontWeight: FontWeight.w700))),
+                    IconButton(
+                      icon: const Icon(Icons.remove_circle_outline),
+                      onPressed: picks[a.name]!.isEmpty ? null : () => setD(() => picks[a.name]!.removeLast()),
+                    ),
+                    Text('${picks[a.name]!.length}'),
+                    IconButton(
+                      icon: const Icon(Icons.add_circle_outline),
+                      onPressed: picks[a.name]!.length >= 6
+                          ? null
+                          : () => setD(() => picks[a.name]!
+                              .add(picks[a.name]!.isEmpty ? first.id : picks[a.name]!.last)),
+                    ),
+                  ]),
+                  for (var i = 0; i < picks[a.name]!.length; i++)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 16, bottom: 4),
+                      child: Row(children: [
+                        Text('#${i + 1} at  '),
+                        DropdownButton<String>(
+                          value: picks[a.name]![i],
+                          items: [
+                            for (final c in targets)
+                              DropdownMenuItem(value: c.id, child: Text('${c.name} (AC ${c.ac})')),
+                          ],
+                          onChanged: (v) => setD(() => picks[a.name]![i] = v ?? picks[a.name]![i]),
+                        ),
+                      ]),
+                    ),
+                ],
+              ]),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('CANCEL')),
+            FilledButton.icon(
+              onPressed: picks.values.every((l) => l.isEmpty) ? null : () => Navigator.pop(ctx, true),
+              icon: const Icon(Icons.casino),
+              label: const Text('ROLL THEM ALL'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok != true || !mounted) return;
+
+    // Roll everything first, show it, then let it land.
+    final entries = <RollEntry>[];
+    final outcomes = <(MonsterAction, Combatant, bool, bool, int, String)>[];
+    for (final a in attacks) {
+      for (final id in picks[a.name]!) {
+        final target = _combatant(id);
+        if (target == null) continue;
+        final r = appRoll('${attacker.name}: ${a.name} at ${target.name}', DiceExpr.parse('1d20${signed(a.toHit!)}'));
+        logRoll(r, share: false);
+        final res = resolveAttack(total: r.total, natural: r.natural ?? 0, ac: target.ac);
+        var dmg = 0;
+        final types = <String>[];
+        if (res.hit) {
+          for (final d in a.damage) {
+            final parts = d.trim().split(' ');
+            var e = DiceExpr.parse(parts.first);
+            if (res.crit) e = e.doubled();
+            final dr = appRoll('${attacker.name}: ${a.name} damage', e);
+            logRoll(dr, share: false);
+            dmg += dr.total;
+            if (parts.length > 1) types.add(parts.skip(1).join(' '));
+          }
+        }
+        entries.add(RollEntry(r,
+            label: '${a.name} at ${target.name}',
+            verdict: res.crit ? 'CRIT' : (res.hit ? 'HIT' : 'MISS'),
+            detail: res.hit ? '$dmg ${types.join(' + ')} damage' : 'needed ${target.ac}'));
+        outcomes.add((a, target, res.hit, res.crit, dmg, types.isEmpty ? '' : types.first));
+      }
+    }
+    if (FxCenter.cinematicOn) {
+      await playMultiRoll(context, '${attacker.name}: Multiattack', entries);
+    } else {
+      FxCenter.sound('dice');
+    }
+    if (!mounted) return;
+    final summary = <String>[];
+    Fx? firstFx;
+    for (final (a, target, hit, crit, dmg, type) in outcomes) {
+      if (!hit) {
+        _update(() => camp.addLog('attack', '${attacker.name} missed ${target.name} with ${a.name}.',
+            source: attacker.name, target: target.name));
+        _fxFor(target, Fx('miss'), here: false);
+        summary.add('${a.name} at ${target.name}: miss');
+        firstFx ??= Fx('miss');
+        continue;
+      }
+      if (crit) _update(() => camp.addLog('crit', '${attacker.name} scored a critical hit on ${target.name}.', source: attacker.name));
+      await _hurt(target, dmg,
+          from: attacker.name, what: a.name, crit: crit, type: Fx.typeOf(type), snack: false, sendFeed: false);
+      summary.add('${a.name} at ${target.name}: ${crit ? 'CRIT' : 'hit'} for $dmg');
+      firstFx ??= Fx(crit ? 'crit' : 'hit', type: Fx.typeOf(type), amount: dmg);
+    }
+    _feed('${attacker.name} attacks! ${summary.join(', ')}.', fx: firstFx);
+    final total = outcomes.where((o) => o.$3).fold<int>(0, (a, o) => a + o.$5);
+    _snack('${attacker.name}: ${outcomes.where((o) => o.$3).length} of ${outcomes.length} hit, $total damage. '
+        'Undo or fix any of it under Recent hits.');
   }
 
   /// Fireball and friends: everyone inside the template.
@@ -1836,6 +1990,7 @@ class _DmScreenState extends State<DmScreen> with SingleTickerProviderStateMixin
               combatant: c,
               name: c.name,
               onAttack: (a) => _monsterAttack(c, a),
+              onMultiattack: () => _multiattack(c, m),
               onChanged: () => _update(() {}),
               onRolled: (label, r) {
                 if (r.natural == 20) {

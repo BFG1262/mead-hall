@@ -18,6 +18,31 @@ import 'campaign.dart';
   return (hit: total >= ac, crit: false);
 }
 
+/// How many of each attack a Multiattack makes, read from its text
+/// ("makes two longsword attacks", "one with its bite and two with its claws").
+/// Only the first option is used when the text gives a choice. The DM can change it.
+Map<String, int> multiattackPlan(Monster m) {
+  final attacks = m.actions.where((a) => a.toHit != null).toList();
+  final out = <String, int>{};
+  final ma = m.actions.where((a) => a.name.toLowerCase() == 'multiattack').firstOrNull;
+  if (ma == null || attacks.isEmpty) return out;
+  // Each sentence, up to its first "or" (the first choice).
+  final text = ma.text.toLowerCase().split('. ').map((x) => x.split(RegExp(r'\bor\b')).first).join('. ');
+  const words = {'one': 1, 'two': 2, 'three': 3, 'four': 4, 'five': 5, 'six': 6};
+  for (final a in attacks) {
+    var stem = a.name.toLowerCase().replaceAll(RegExp(r'\s*\(.*?\)'), '').trim();
+    if (stem.endsWith('s')) stem = stem.substring(0, stem.length - 1);
+    final m2 = RegExp('(one|two|three|four|five|six)\\s+(?:with\\s+its\\s+)?(?:[a-z]+\\s+)?${RegExp.escape(stem)}')
+        .firstMatch(text);
+    if (m2 != null) out[a.name] = words[m2.group(1)]!;
+  }
+  if (out.isEmpty) {
+    final n = RegExp(r'(one|two|three|four|five|six)\s+(?:melee\s+|weapon\s+)*attacks').firstMatch(text);
+    out[attacks.first.name] = n == null ? 2 : words[n.group(1)]!;
+  }
+  return out;
+}
+
 /// A monster's saving throw bonus, from its stat block ("DEX +5") or its ability score.
 int monsterSave(Monster m, String ability) {
   final match = RegExp('${ability.toUpperCase()} ([+-]\\d+)').firstMatch(m.saves.toUpperCase());
